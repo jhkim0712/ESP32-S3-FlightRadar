@@ -1,6 +1,6 @@
 // 사용자 설정: NVS namespace "settings" 에 항목별 key 로 저장한다.
 // 없는 항목은 menuconfig(Kconfig) 기본값을 쓰므로, 항목이 추가되어도 기존 저장값과 호환된다.
-// 주의: NVS 암호화를 켜지 않았으므로 Wi-Fi 비밀번호와 FR24 토큰은 flash 에 평문으로 저장된다.
+// 주의: NVS 암호화를 켜지 않았으므로 Wi-Fi 비밀번호는 flash 에 평문으로 저장된다.
 
 #include "app_storage.h"
 
@@ -20,13 +20,14 @@
 #define KEY_AIRPORT     "airport"
 #define KEY_POLL        "poll_s"
 #define KEY_LIMIT       "limit"
-#define KEY_BUDGET      "budget"
+#define KEY_SOURCE      "source"
 #define KEY_ZOOM        "zoom"
 #define KEY_TRAILS      "trails"
 #define KEY_OFF_EN      "off_en"
 #define KEY_OFF_START   "off_start"
 #define KEY_OFF_END     "off_end"
-#define KEY_TOKEN       "fr24_token"
+// 이전 버전(FR24 API)이 쓰던 키. 저장할 때 지운다 (토큰을 flash 에 남기지 않도록)
+static const char *const OLD_KEYS[] = { "fr24_token", "budget", "ap_cache" };
 #define KEY_WEB_PIN     "web_pin"
 
 static const char *TAG = "settings";
@@ -62,9 +63,13 @@ static void set_defaults(app_settings_t *s)
     if (!settings_normalize_airport(CONFIG_APP_DEFAULT_AIRPORT, s->airport_code)) {
         strlcpy(s->airport_code, "RKSI", sizeof(s->airport_code));
     }
-    s->poll_interval_s = clamp_int(CONFIG_APP_FR24_POLL_SEC, SETTINGS_POLL_MIN_S, SETTINGS_POLL_MAX_S);
-    s->max_aircraft = clamp_int(CONFIG_APP_FR24_LIMIT, 1, SETTINGS_MAX_AIRCRAFT_MAX);
-    s->daily_credit_budget = 0;
+    s->poll_interval_s = clamp_int(CONFIG_APP_POLL_SEC, SETTINGS_POLL_MIN_S, SETTINGS_POLL_MAX_S);
+    s->max_aircraft = clamp_int(CONFIG_APP_MAX_AIRCRAFT, 1, SETTINGS_MAX_AIRCRAFT_MAX);
+#ifdef CONFIG_APP_SOURCE_ADSB_LOL
+    s->data_source = DATA_SOURCE_ADSB_LOL;
+#else
+    s->data_source = DATA_SOURCE_ADSB_FI;
+#endif
     s->default_zoom = SETTINGS_ZOOM_DEFAULT;
     s->show_trails = true;
     s->screen_off_enabled = false;
@@ -124,7 +129,9 @@ esp_err_t settings_load(app_settings_t *out)
     }
     get_i32(h, KEY_POLL, SETTINGS_POLL_MIN_S, SETTINGS_POLL_MAX_S, &out->poll_interval_s);
     get_i32(h, KEY_LIMIT, 1, SETTINGS_MAX_AIRCRAFT_MAX, &out->max_aircraft);
-    get_i32(h, KEY_BUDGET, 0, 100000000, &out->daily_credit_budget);
+    if (nvs_get_u8(h, KEY_SOURCE, &u8) == ESP_OK && u8 < DATA_SOURCE_COUNT) {
+        out->data_source = (data_source_t)u8;
+    }
     get_i32(h, KEY_ZOOM, SETTINGS_ZOOM_MIN, SETTINGS_ZOOM_MAX, &out->default_zoom);
     int v = out->screen_off_start_min;
     get_i32(h, KEY_OFF_START, 0, 24 * 60 - 1, &v);
@@ -151,7 +158,13 @@ esp_err_t settings_save(const app_settings_t *in)
     if (err == ESP_OK) err = nvs_set_u8(h, KEY_OFF_EN, in->screen_off_enabled ? 1 : 0);
     if (err == ESP_OK) err = nvs_set_i32(h, KEY_POLL, in->poll_interval_s);
     if (err == ESP_OK) err = nvs_set_i32(h, KEY_LIMIT, in->max_aircraft);
-    if (err == ESP_OK) err = nvs_set_i32(h, KEY_BUDGET, in->daily_credit_budget);
+    if (err == ESP_OK) err = nvs_set_u8(h, KEY_SOURCE, (uint8_t)in->data_source);
+    for (size_t i = 0; err == ESP_OK && i < sizeof(OLD_KEYS) / sizeof(OLD_KEYS[0]); i++) {
+        esp_err_t e = nvs_erase_key(h, OLD_KEYS[i]);
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) {
+            err = e;
+        }
+    }
     if (err == ESP_OK) err = nvs_set_i32(h, KEY_ZOOM, in->default_zoom);
     if (err == ESP_OK) err = nvs_set_i32(h, KEY_OFF_START, in->screen_off_start_min);
     if (err == ESP_OK) err = nvs_set_i32(h, KEY_OFF_END, in->screen_off_end_min);
@@ -159,71 +172,8 @@ esp_err_t settings_save(const app_settings_t *in)
     nvs_close(h);
 
     ESP_RETURN_ON_ERROR(err, TAG, "save");
-    ESP_LOGI(TAG, "saved (airport=%s poll=%ds limit=%d rotation=%d lang=%d)", in->airport_code,
-             in->poll_interval_s, in->max_aircraft, in->rotation, in->language);
-    return ESP_OK;
-}
-
-// ---- FR24 토큰 ----
-
-bool settings_fr24_token_valid(const char *token)
-{
-    if (!token || strlen(token) >= SETTINGS_FR24_TOKEN_MAX) {
-        return false;
-    }
-    for (const unsigned char *p = (const unsigned char *)token; *p; p++) {
-        if (*p < 0x21 || *p > 0x7E) {
-            return false;   // 공백, CR/LF(헤더 주입), 비 ASCII
-        }
-    }
-    return true;
-}
-
-void settings_mask_token(const char *token, char *out, size_t size)
-{
-    if (token && strlen(token) >= 8) {
-        snprintf(out, size, "%.4s***", token);
-    } else {
-        strlcpy(out, "***", size);
-    }
-}
-
-esp_err_t settings_get_fr24_token(char *out, size_t size)
-{
-    strlcpy(out, CONFIG_APP_FR24_TOKEN, size);
-    nvs_handle_t h;
-    esp_err_t err = nvs_open(NS, NVS_READONLY, &h);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        return ESP_OK;
-    }
-    ESP_RETURN_ON_ERROR(err, TAG, "open");
-    size_t len = size;
-    err = nvs_get_str(h, KEY_TOKEN, out, &len);
-    nvs_close(h);
-    if (err == ESP_ERR_NVS_NOT_FOUND) {
-        strlcpy(out, CONFIG_APP_FR24_TOKEN, size);
-        return ESP_OK;
-    }
-    if (err != ESP_OK) {
-        out[0] = '\0';
-    }
-    return err;
-}
-
-esp_err_t settings_set_fr24_token(const char *token)
-{
-    ESP_RETURN_ON_FALSE(token && (token[0] == '\0' || settings_fr24_token_valid(token)), ESP_ERR_INVALID_ARG, TAG,
-                        "token format");
-    nvs_handle_t h;
-    ESP_RETURN_ON_ERROR(nvs_open(NS, NVS_READWRITE, &h), TAG, "open");
-    // 빈 문자열도 저장한다: 지운 뒤 Kconfig 개발용 토큰으로 되돌아가지 않게
-    esp_err_t err = nvs_set_str(h, KEY_TOKEN, token);
-    if (err == ESP_OK) err = nvs_commit(h);
-    nvs_close(h);
-    ESP_RETURN_ON_ERROR(err, TAG, "save token");
-    char masked[12];
-    settings_mask_token(token, masked, sizeof(masked));
-    ESP_LOGI(TAG, "FR24 token %s", token[0] ? masked : "removed");
+    ESP_LOGI(TAG, "saved (airport=%s source=%d poll=%ds max=%d rotation=%d lang=%d)", in->airport_code,
+             in->data_source, in->poll_interval_s, in->max_aircraft, in->rotation, in->language);
     return ESP_OK;
 }
 

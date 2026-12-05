@@ -1,4 +1,4 @@
-# Unit tests for pure logic (FR24 parser, ISO 8601, bounds).
+# Unit tests for pure logic (ADS-B parser, airport table, Web Mercator).
 # Build:  cd test ; idf.py set-target esp32s3 ; idf.py build
 # Run:    idf.py -p COMx flash monitor   (tests run at boot)
 # NOTE: keep IDF build/config files ASCII-only (Windows cp949 locale).

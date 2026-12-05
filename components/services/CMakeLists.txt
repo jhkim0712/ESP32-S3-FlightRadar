@@ -1,6 +1,6 @@
 idf_component_register(
-    SRCS "net_worker.c" "fr24_client.c" "fr24_parse.c"
+    SRCS "net_worker.c" "adsb_client.c" "adsb_parse.c" "airport_db.c"
     INCLUDE_DIRS "include"
-    REQUIRES app_core net cjson
-    PRIV_REQUIRES storage esp_timer ota
+    REQUIRES app_core net storage cjson
+    PRIV_REQUIRES esp_timer ota map
 )

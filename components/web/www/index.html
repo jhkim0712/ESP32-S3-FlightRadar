@@ -95,17 +95,14 @@
     </div>
 
     <form id="form">
-      <h2>Flightradar24</h2>
+      <h2 data-t="feed"></h2>
       <div class="card">
         <label class="row"><span data-t="airport"></span>
           <input id="airport_code" maxlength="4" autocomplete="off" spellcheck="false"
                  pattern="[A-Za-z0-9]{3,4}" required style="text-transform:uppercase">
         </label>
-        <label class="row"><span data-t="token"></span>
-          <div class="inline">
-            <input id="fr24_token" type="password" maxlength="255" autocomplete="off" spellcheck="false">
-            <button type="button" id="tokenClearBtn" data-t="clearToken" onclick="clearToken()"></button>
-          </div>
+        <label class="row"><span data-t="source"></span>
+          <select id="data_source"><option value="adsb.fi">adsb.fi</option><option value="adsb.lol">adsb.lol</option></select>
         </label>
         <label class="row"><span data-t="poll"></span>
           <input id="poll_interval_s" type="number" min="5" max="120" required>
@@ -113,10 +110,7 @@
         <label class="row"><span data-t="maxAircraft"></span>
           <input id="max_aircraft" type="number" min="1" max="150" required>
         </label>
-        <label class="row"><span data-t="budget"></span>
-          <input id="daily_credit_budget" type="number" min="0" max="100000000" required>
-        </label>
-        <p class="hint" data-t="fr24Hint"></p>
+        <p class="hint" data-t="feedHint"></p>
       </div>
 
       <h2 data-t="map"></h2>
@@ -186,14 +180,13 @@ const T = {
     login: "접속", badPin: "PIN 이 맞지 않습니다.", locked: "여러 번 틀렸습니다. 30초 뒤에 다시 시도하세요.",
     offline: "기기에 연결할 수 없습니다.", status: "상태", firmware: "펌웨어", network: "네트워크",
     notConnected: "연결 안 됨", time: "시각", notSynced: "동기화 전", uptime: "동작 시간", memory: "남은 메모리",
-    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "API 토큰 없음", aircraft: "대", credits24h: "24시간 크레딧", lastOk: "마지막 갱신", stale: "오래됨", lastHttp: "마지막 응답",
-    st_idle: "대기", st_ok: "정상", st_no_token: "API 토큰 없음", st_bad_token: "API 키 확인 (401)", st_no_credits: "크레딧 소진 (402)", st_rate_limited: "요청 한도 초과 (429)", st_bad_request: "요청 오류", st_airport_not_found: "공항을 찾을 수 없음", st_server_error: "서버 오류", st_net_error: "통신 오류", st_parse_error: "응답 해석 오류",
+    feedStatus: "항공기 데이터", aircraft: "대 표시", inView: "화면 안", radius: "반경", lastOk: "마지막 갱신", stale: "오래됨", lastHttp: "마지막 응답",
+    st_idle: "대기", st_ok: "정상", st_rate_limited: "요청 한도 초과 (429)", st_denied: "접근 거부", st_bad_request: "요청 오류", st_airport_not_found: "공항을 찾을 수 없음", st_no_airport_db: "공항 표 파일 없음", st_server_error: "서버 오류", st_net_error: "통신 오류", st_parse_error: "응답 해석 오류",
     ssid: "네트워크 이름", scan: "검색", scanning: "검색 중...", noAps: "찾은 네트워크가 없습니다.",
     password: "비밀번호", wifiHint: "비밀번호를 비워 두면 그대로 유지됩니다. 네트워크를 바꾸면 기기가 다시 연결하므로 이 페이지와 연결이 끊길 수 있습니다.",
-    airport: "공항 코드", token: "API 토큰", clearToken: "토큰 삭제", tokenSet: "설정됨 (바꾸려면 새 토큰 입력)", tokenNotSet: "없음",
-    clearTokenConfirm: "저장된 API 토큰을 삭제할까요? 항공기 조회가 멈춥니다.",
-    poll: "갱신 주기 (초, 5–120)", maxAircraft: "1회 최대 항공기 수", budget: "하루 크레딧 예산 (0 = 무제한)",
-    fr24Hint: "공항: IATA(ICN) 또는 ICAO(RKSI) 코드. API 토큰은 Flightradar24 API 포털(fr24api.flightradar24.com)에서 발급하며, 저장한 뒤에는 다시 보여 주지 않습니다. 크레딧은 요청 수와 받은 항공기 수에 따라 차감되므로 주기를 길게, 최대 항공기 수를 작게 하면 절약됩니다.",
+    feed: "항공기 데이터", airport: "공항 코드", source: "데이터 출처",
+    poll: "갱신 주기 (초, 5–120)", maxAircraft: "최대 표시 항공기 수 (가까운 순)",
+    feedHint: "공항: IATA(ICN) 또는 ICAO(RKSI) 코드. 공항 정보는 OurAirports(퍼블릭 도메인) 표에서 찾습니다. 항공기 위치는 키 없이 쓰는 공개 ADS-B 네트워크에서 받습니다. adsb.fi 공개 데이터는 개인·비상업 용도로만 쓸 수 있고 출처(adsb.fi)를 표시해야 합니다.",
     map: "지도", defaultZoom: "기본 줌 (6–12)", trails: "항적 표시",
     display: "화면", language: "언어", rotation: "회전", rotationHint: "회전은 다시 시작한 뒤 적용됩니다.",
     screenOff: "화면 꺼짐 예약", screenOffHint: "이 시간대에는 화면을 끄고 항공기 조회를 멈춥니다 (시작이 끝보다 늦으면 자정을 넘깁니다).",
@@ -212,14 +205,13 @@ const T = {
     login: "Sign in", badPin: "Wrong PIN.", locked: "Too many wrong PINs. Try again in 30 seconds.",
     offline: "Cannot reach the device.", status: "Status", firmware: "Firmware", network: "Network",
     notConnected: "Not connected", time: "Time", notSynced: "not synced", uptime: "Uptime", memory: "Free memory",
-    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "no API token", aircraft: "aircraft", credits24h: "credits (24h)", lastOk: "last update", stale: "stale", lastHttp: "last response",
-    st_idle: "idle", st_ok: "OK", st_no_token: "no API token", st_bad_token: "check API key (401)", st_no_credits: "out of credits (402)", st_rate_limited: "rate limited (429)", st_bad_request: "bad request", st_airport_not_found: "airport not found", st_server_error: "server error", st_net_error: "network error", st_parse_error: "bad response",
+    feedStatus: "Aircraft data", aircraft: "shown", inView: "in view", radius: "radius", lastOk: "last update", stale: "stale", lastHttp: "last response",
+    st_idle: "idle", st_ok: "OK", st_rate_limited: "rate limited (429)", st_denied: "access denied", st_bad_request: "bad request", st_airport_not_found: "airport not found", st_no_airport_db: "airport table missing", st_server_error: "server error", st_net_error: "network error", st_parse_error: "bad response",
     ssid: "Network name", scan: "Scan", scanning: "Scanning...", noAps: "No networks found.",
     password: "Password", wifiHint: "Leave the password empty to keep it. Changing the network makes the device reconnect, so this page may lose its connection.",
-    airport: "Airport code", token: "API token", clearToken: "Remove token", tokenSet: "set (enter a new token to replace it)", tokenNotSet: "not set",
-    clearTokenConfirm: "Remove the saved API token? Aircraft updates stop.",
-    poll: "Refresh interval (s, 5–120)", maxAircraft: "Max aircraft per request", budget: "Daily credit budget (0 = unlimited)",
-    fr24Hint: "Airport: IATA (ICN) or ICAO (RKSI) code. Get the API token from the Flightradar24 API portal (fr24api.flightradar24.com); once saved it is never shown again. Credits depend on the number of requests and of aircraft returned, so a longer interval and a lower maximum save credits.",
+    feed: "Aircraft data", airport: "Airport code", source: "Data source",
+    poll: "Refresh interval (s, 5–120)", maxAircraft: "Max aircraft shown (nearest first)",
+    feedHint: "Airport: IATA (ICN) or ICAO (RKSI) code, looked up in the OurAirports table (public domain). Aircraft positions come from free community ADS-B networks without an API key. adsb.fi open data is for personal, non-commercial use only and must be credited (adsb.fi).",
     map: "Map", defaultZoom: "Default zoom (6–12)", trails: "Show trails",
     display: "Display", language: "Language", rotation: "Rotation", rotationHint: "Rotation is applied after a restart.",
     screenOff: "Scheduled screen off", screenOffHint: "During this time the screen is off and aircraft updates stop (a start later than the end spans midnight).",
@@ -249,8 +241,6 @@ function applyLang() {
   $("uiLang").value = lang;
   document.querySelectorAll("[data-t]").forEach(el => { el.textContent = t(el.dataset.t); });
   $("wifi_pass").placeholder = loaded && loaded.wifi_pass_set ? "••••••••" : "";
-  $("fr24_token").placeholder = loaded && loaded.fr24_token_set ? t("tokenSet") : t("tokenNotSet");
-  $("tokenClearBtn").hidden = !(loaded && loaded.fr24_token_set);
 }
 
 class ApiError extends Error { constructor(status, code) { super(code); this.status = status; } }
@@ -313,14 +303,13 @@ function fmtUptime(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return (d ? d + t("days") + " " : "") + h + t("hours") + " " + m + t("minutes");
 }
-function fr24Text(f) {
+function feedText(f) {
   if (!f) return "";
-  const parts = [f.airport, t("st_" + f.state) || f.state];
-  if (f.sandbox) parts.push(t("sandbox"));
-  if (f.state === "ok" || f.last_ok_at) parts.push(`${f.aircraft} ${t("aircraft")}`);
+  const parts = [f.airport, f.source, t("st_" + f.state)];
+  if (f.state === "ok" || f.last_ok_at) parts.push(`${f.aircraft} ${t("aircraft")} / ${f.in_view} ${t("inView")}`);
+  if (f.radius_nm) parts.push(`${t("radius")} ${f.radius_nm} NM`);
   if (f.last_ok_at) parts.push(`${t("lastOk")} ${new Date(f.last_ok_at * 1000).toLocaleTimeString(lang)}${f.stale ? " (" + t("stale") + ")" : ""}`);
-  if (f.last_http) parts.push(`${t("lastHttp")} HTTP ${f.last_http}`);
-  if (f.credits_24h >= 0) parts.push(`${t("credits24h")} ${f.credits_24h.toLocaleString(lang)}`);
+  if (f.last_http && f.last_http !== 200) parts.push(`${t("lastHttp")} HTTP ${f.last_http}`);
   return parts.join("  ·  ");
 }
 async function refreshStatus() {
@@ -333,7 +322,7 @@ async function refreshStatus() {
     [t("time"), time],
     [t("uptime"), fmtUptime(s.uptime_s)],
     [t("memory"), `internal ${s.heap_internal_kb} KB · PSRAM ${s.heap_psram_kb} KB`],
-    [t("fr24Status"), fr24Text(s.fr24)],
+    [t("feedStatus"), feedText(s.feed)],
   ];
   const dl = $("status");
   dl.replaceChildren();
@@ -346,8 +335,8 @@ async function refreshStatus() {
 }
 
 // ---- 설정 ----
-const FIELDS = ["wifi_ssid", "language", "rotation", "airport_code", "poll_interval_s", "max_aircraft",
-                "daily_credit_budget", "default_zoom"];
+const FIELDS = ["wifi_ssid", "language", "rotation", "airport_code", "data_source", "poll_interval_s",
+                "max_aircraft", "default_zoom"];
 const CHECKS = ["show_trails", "screen_off_enabled"];
 const toTime = min => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const fromTime = s => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
@@ -359,17 +348,7 @@ async function loadSettings() {
   $("screen_off_start").value = toTime(loaded.screen_off_start_min);
   $("screen_off_end").value = toTime(loaded.screen_off_end_min);
   $("wifi_pass").value = "";
-  $("fr24_token").value = "";
   applyLang();
-}
-
-async function clearToken() {
-  if (!confirm(t("clearTokenConfirm"))) return;
-  try {
-    await api("/api/settings", { fr24_token: "" });
-    await loadSettings();
-    await refreshStatus();
-  } catch (e) { fail(e); }
 }
 
 $("form").onsubmit = async ev => {
@@ -381,7 +360,7 @@ $("form").onsubmit = async ev => {
     airport_code: $("airport_code").value.trim().toUpperCase(),
     poll_interval_s: Number($("poll_interval_s").value),
     max_aircraft: Number($("max_aircraft").value),
-    daily_credit_budget: Number($("daily_credit_budget").value),
+    data_source: $("data_source").value,
     default_zoom: Number($("default_zoom").value),
     show_trails: $("show_trails").checked,
     screen_off_enabled: $("screen_off_enabled").checked,
@@ -391,9 +370,6 @@ $("form").onsubmit = async ev => {
   // 비밀번호: 새로 입력했거나, 네트워크를 바꿨으면 (빈 값 = 공개 네트워크) 보낸다
   const pass = $("wifi_pass").value;
   if (pass || body.wifi_ssid !== loaded.wifi_ssid) body.wifi_pass = pass;
-  // 토큰: 새로 입력한 경우만 보낸다 (지우기는 [토큰 삭제])
-  const token = $("fr24_token").value.trim();
-  if (token) body.fr24_token = token;
 
   $("saveBtn").disabled = true;
   try {

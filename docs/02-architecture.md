@@ -20,18 +20,17 @@ ESP32-S3-FlightRadar/
 ├── components/
 │   ├── board/      ✅ 핀 매핑, CH422G, RGB LCD + bounce buffer, GT911, SD 카드 (하드웨어 의존 코드는 여기에만)
 │   ├── app_core/   ✅ 공유 상태 + APP_EVENT 이벤트 정의
-│   ├── storage/    ✅ LittleFS(/storage), NVS 설정, FR24 토큰(별도 키), 웹 PIN
+│   ├── storage/    ✅ LittleFS(/storage: 폰트, 공항 표), NVS 설정, 웹 PIN
 │   ├── net/        ✅ Wi-Fi(자동 재연결), SNTP(KST), HTTPS GET → PSRAM 버퍼
-│   ├── services/   ✅ net_worker (공항 조회·캐시, 항공기 폴링, 오류 처리, 사용량, OTA), fr24_client, fr24_parse
-│   │               ⏳ 하루 크레딧 예산 적용 (6단계)
-│   ├── map/        ⏳ geo(좌표 변환), tile_cache(LRU), tile_loader(SD 읽기 태스크)
+│   ├── services/   ✅ net_worker (공항 조회, 항공기 폴링, 오류 처리, OTA), adsb_client, adsb_parse, airport_db
+│   ├── map/        ✅ geo(좌표 변환), tile_cache(LRU), tile_loader(SD 읽기 태스크)  ⏳ 지도 화면
 │   ├── ota/        ✅ GitHub Releases OTA + 롤백
 │   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 빈 레이더 화면, 설정 화면, OTA 팝업
 │   │               ⏳ 지도, 항공기 레이어, 상세 패널, 공항 입력 화면
 │   └── web/        ✅ 웹 설정 (http://flight-radar.local, PIN 인증, REST API)
 ├── assets/fonts/   # LittleFS 이미지로 굽는 한글 TTF (Noto Sans KR 서브셋)
-├── tools/          # make_fonts.py  ⏳ make_tiles.py
-├── test/           # 순수 로직 단위 테스트 앱 (IDF Unity) + fixtures/ (FR24 응답 예시)
+├── tools/          # make_fonts.py, make_airports.py  ⏳ make_tiles.py
+├── test/           # 순수 로직 단위 테스트 앱 (IDF Unity) + fixtures/ (ADS-B 응답, 공항 표 예시)
 └── docs/
 ```
 
@@ -40,7 +39,7 @@ ESP32-S3-FlightRadar/
 ```
 main ──► ui ──► board
           │ ├─► map (geo, tile_cache, tile_loader)        ⏳
-          │ └─► app_core ◄── services (fr24_client, net_worker)
+          │ └─► app_core ◄── services (adsb_client, airport_db, net_worker) ──► map(geo)
           │                       │
           └──────────────────────►net ◄── ota
 storage (settings, LittleFS) : 모두가 사용 가능
@@ -58,7 +57,7 @@ web ──► app_core, storage, net, ota, board
 |---|---|---|---|
 | 서비스 → UI | `APP_EVT_WIFI_CONNECTED` / `_DISCONNECTED` / `_SCAN_DONE` | — | ✅ |
 | | `APP_EVT_TIME_SYNCED` | — | ✅ |
-| | `APP_EVT_AIRPORT_UPDATED` / `APP_EVT_AIRPORT_ERROR` | — / HTTP 상태(int) | ✅ |
+| | `APP_EVT_AIRPORT_UPDATED` / `APP_EVT_AIRPORT_ERROR` | — / int `airport_db_result_t` | ✅ |
 | | `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS` | — (`app_state` 에서 읽음) | ✅ |
 | | `APP_EVT_TILE_READY` | z/x/y | ⏳ 3단계 |
 | | `APP_EVT_OTA_AVAILABLE` / `_PROGRESS` / `_DONE` | `ota_release_t` / int / `esp_err_t` | ✅ |
@@ -74,7 +73,7 @@ web ──► app_core, storage, net, ota, board
 | 태스크 | 코어 | 우선순위 | 스택 | 비고 |
 |---|---|---|---|---|
 | Wi-Fi/lwIP (시스템) | 0 | | | |
-| `net_worker` | 0 | 5 | 10KB 내부 RAM | FR24·OTA HTTPS 직렬 처리 |
+| `net_worker` | 0 | 5 | 10KB 내부 RAM | ADS-B·OTA HTTPS 직렬 처리, 공항 표 조회 |
 | `lvgl` (esp_lvgl_port) | 1 | 4 | 12KB 내부 RAM | 렌더링 (Tiny TTF 가 flash 를 읽으므로 PSRAM 스택 불가) |
 | `tile_loader` ⏳ | 1 | 2 | 4KB | SD → PSRAM 타일 |
 | `httpd` | 0 | 5 | 6KB | 웹 설정 (NVS 쓰기) |
@@ -90,17 +89,15 @@ web ──► app_core, storage, net, ota, board
 | Wi-Fi SSID / 비밀번호 | `ssid` / `pass` | Kconfig |
 | 화면 회전 / 언어 | `rotation` / `lang` | 0° / 한국어 |
 | 공항 코드 | `airport` | `APP_DEFAULT_AIRPORT` (RKSI) |
-| 폴링 주기 | `poll_s` | `APP_FR24_POLL_SEC` (15초, 5–120) |
-| 1회 최대 항공기 수 | `limit` | `APP_FR24_LIMIT` (100) |
-| 하루 크레딧 예산 | `budget` | 0 (무제한) |
+| 데이터 출처 | `source` | `APP_SOURCE_*` (adsb.fi) |
+| 폴링 주기 | `poll_s` | `APP_POLL_SEC` (10초, 5–120) |
+| 최대 표시 항공기 수 | `limit` | `APP_MAX_AIRCRAFT` (100, 가까운 순) |
 | 기본 줌 | `zoom` | 9 (6–12) |
 | 항적 표시 | `trails` | 켬 |
 | 화면 꺼짐 예약 | `off_en` / `off_start` / `off_end` | 꺼짐 / 23:00 / 07:00 |
-| FR24 API 토큰 | `fr24_token` (구조체 밖) | `APP_FR24_TOKEN` (개발용) |
 | 웹 PIN | `web_pin` | 처음 부팅 시 무작위 6자리 |
 
-FR24 토큰은 웹 `/api/settings` 응답에 넣지 않고(설정 여부만), 로그에는 앞 4자리 + `***` 만 남깁니다.
-HTTP 헤더에 들어가므로 출력 가능한 ASCII(공백·제어문자 제외)만 허용합니다.
+이전 펌웨어(FR24 API)가 저장한 `fr24_token`, `budget`, `ap_cache` 키는 설정을 저장할 때 지웁니다.
 
 ## 6. 메모리 예산 (8MB PSRAM, 목표)
 
@@ -116,35 +113,29 @@ HTTP 헤더에 들어가므로 출력 가능한 ASCII(공백·제어문자 제�
 
 부팅 로그(`main: free heap (boot)`)에 내부 RAM / PSRAM 여유량을 찍습니다.
 
-## FR24 조회 (`services/net_worker.c`)
+## 공항·항공기 조회 (`services/net_worker.c`)
 
-`net_worker` 한 태스크가 HTTPS 요청을 순서대로 처리합니다 (TLS 세션 1개).
+`net_worker` 한 태스크가 순서대로 처리합니다 (HTTPS 는 이 태스크에서만 → TLS 세션 1개).
 
-1. **공항**: 설정의 공항 코드가 바뀌거나 `APP_EVT_REQ_SET_AIRPORT` 를 받으면 `/api/static/airports/{code}/full`.
-   요청 1회에 50 크레딧이라 결과(`airport_t`)를 NVS 키 `ap_cache` 에 저장하고, 같은 공항이면 다시 요청하지 않습니다.
-   캐시가 있으면 Wi-Fi 연결 전에도 공항이 표시됩니다.
-2. **항공기**: `poll_interval_s` 마다 `/api/live/flight-positions/full?bounds=N,S,W,E&limit=n`.
-   영역은 지도가 보낸 `APP_EVT_REQ_VIEW_CHANGED`, 없으면 공항 중심 + 기본 줌의 화면 크기(800x432) + 10% 입니다.
-   결과는 `app_state` 의 더블 버퍼(PSRAM)에 쓰고 포인터를 바꾼 뒤 `APP_EVT_AIRCRAFT_UPDATED` 를 보냅니다.
-3. **사용량**: 첫 폴링 성공 뒤, 이후 1시간마다 `/api/usage?period=24h` → `api_status_t.credits_24h`.
-4. **OTA 확인**: `CONFIG_APP_OTA_CHECK_INTERVAL_H` 마다.
+1. **공항**: 설정의 공항 코드가 바뀌거나 `APP_EVT_REQ_SET_AIRPORT` 를 받으면 `/storage/airports.tsv`(OurAirports 로 만든 표)에서
+   ICAO 또는 IATA 코드를 찾습니다. 네트워크가 필요 없어 Wi-Fi 연결 전에도 공항이 표시됩니다.
+2. **항공기**: `poll_interval_s` 마다 공개 ADS-B API(adsb.fi 기본, adsb.lol 대체)에 원(중심 + 반경)으로 요청합니다.
+   영역은 지도가 보낸 `APP_EVT_REQ_VIEW_CHANGED`(화면 + 10%), 없으면 공항 중심 + 기본 줌의 화면 크기(800x432) + 10% 입니다.
+   반경은 중심에서 영역의 가장 먼 모서리까지(해리, 올림, `APP_MAX_RADIUS_NM` 이하). 영역 밖과 지상 차량·지상국은 버리고,
+   가까운 순으로 `max_aircraft` 대를 `app_state` 더블 버퍼(PSRAM)에 쓴 뒤 `APP_EVT_AIRCRAFT_UPDATED` 를 보냅니다.
+3. **OTA 확인**: `CONFIG_APP_OTA_CHECK_INTERVAL_H` 마다.
 
-| 응답 | 상태 (`fr24_state_t`) | 동작 |
+| 응답 | 상태 (`feed_state_t`) | 동작 |
 |---|---|---|
-| 토큰 없음 | `NO_TOKEN` | 요청하지 않음. 설정이 바뀌면 재개 |
-| 400 | `BAD_REQUEST` | 재시도 안 함. 설정 또는 지도 영역이 바뀌면 재개 |
-| 401 | `BAD_TOKEN` | 폴링 중지. 설정이 바뀌면 재개 |
-| 402 | `NO_CREDITS` | 폴링 중지. 다음 날(현지 자정) 또는 설정 변경 시 재개 |
-| 404 (공항) | `AIRPORT_NOT_FOUND` | `APP_EVT_AIRPORT_ERROR`. 다른 공항을 고르거나 설정이 바뀌면 재개 |
-| 429 | `RATE_LIMITED` | 10초부터 두 배씩, 최대 5분 뒤 재시도 |
-| 5xx / 통신 / JSON | `SERVER_ERROR` / `NET_ERROR` / `PARSE_ERROR` | 위와 같은 백오프(폴링 주기보다 짧지 않게). 마지막 데이터는 `stale` 표시와 함께 유지 |
-
-토큰은 요청할 때마다 NVS 에서 읽어 헤더를 만들고, 요청이 끝나면 토큰·헤더 버퍼를 0 으로 지운 뒤 해제합니다.
-로그에는 URL(토큰 없음), HTTP 상태, 서버 오류 메시지만 남습니다.
+| 400 / 404 | `BAD_REQUEST` | 재시도 안 함. 설정 또는 지도 영역이 바뀌면 재개 (adsb.fi 는 4xx 반복 시 IP 차단) |
+| 401 / 403 | `DENIED` | 10초부터 두 배씩, 최대 5분 뒤 재시도 |
+| 429 | `RATE_LIMITED` | 위와 같은 백오프 |
+| 5xx / 통신 / JSON | `SERVER_ERROR` / `NET_ERROR` / `PARSE_ERROR` | 백오프(폴링 주기보다 짧지 않게). 마지막 데이터는 `stale` 표시와 함께 유지 |
+| 공항 표에 없음 / 표 파일 없음 | `AIRPORT_NOT_FOUND` / `NO_AIRPORT_DB` | `APP_EVT_AIRPORT_ERROR`. 화면에서 고른 공항이면 이전 공항 유지 |
 
 ## 단위 테스트 (`test/`)
 
-순수 로직(`fr24_parse.c`: ISO 8601, bounds, 공항·항공기·사용량·오류 JSON)은 ESP-IDF 에 의존하지 않습니다.
+순수 로직(`adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator)은 ESP-IDF 에 의존하지 않습니다.
 `test/` 는 이 파일만 컴파일하는 IDF Unity 테스트 앱이고, `test/fixtures/` 의 응답 예시(공식 사양 예시 + 직접 만든 예외 사례)를
 펌웨어에 넣어 검증합니다.
 

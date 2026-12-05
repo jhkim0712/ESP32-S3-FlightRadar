@@ -11,9 +11,9 @@ Waveshare **ESP32-S3-Touch-LCD-7**(7인치 800x480 RGB LCD, GT911 터치, 8MB Oc
 **공항 주변 실시간 항공기 레이더** 펌웨어를 만든다.
 
 1. 사용자가 공항 코드(IATA `ICN` 또는 ICAO `RKSI`)를 화면 키보드 또는 웹 설정 페이지에서 입력한다.
-2. Flightradar24 API 로 공항 좌표를 조회하고, 그 공항을 중심으로 **지도(래스터 타일)** 를 띄운다.
-3. 지도 화면 영역 안의 항공기를 Flightradar24 API 로 주기적으로 받아 **비행기 아이콘(헤딩 방향 회전)** 과 편명으로 표시한다.
-4. 항공기를 탭하면 상세 정보(편명, 콜사인, 기종, 등록번호, 출발/도착 공항, 고도, 속도, 상승률, 스쿽)를 보여 준다.
+2. 기기에 내장한 공항 표(OurAirports)에서 공항 좌표·활주로를 찾고, 그 공항을 중심으로 **지도(래스터 타일)** 를 띄운다.
+3. 지도 화면 영역 안의 항공기를 **무료 공개 ADS-B API(adsb.fi / adsb.lol)** 로 주기적으로 받아 **비행기 아이콘(헤딩 방향 회전)** 과 콜사인으로 표시한다.
+4. 항공기를 탭하면 상세 정보(콜사인, 항공사, 기종, 등록번호, 고도, 속도, 상승률, 스쿽, 비상 상태)를 보여 준다.
 5. 지도는 줌 인/아웃과 드래그 이동을 지원한다.
 
 ## 2. 기반 저장소와 차용 범위
@@ -26,7 +26,7 @@ Waveshare **ESP32-S3-Touch-LCD-7**(7인치 800x480 RGB LCD, GT911 터치, 8MB Oc
 | 경로 | 내용 | 비고 |
 |---|---|---|
 | `components/board/` | 핀 매핑(`board_pins.h`), CH422G IO 확장기, RGB LCD(ST7262) + bounce buffer, GT911 터치 리셋 시퀀스, SD 카드(SPI2) | **핀/타이밍 값은 절대 바꾸지 않는다.** 하드웨어 의존 코드는 이 컴포넌트에만 둔다 |
-| `components/net/` | `wifi_mgr.c`(자동 재연결), `time_sync.c`(SNTP), `http_util.c`(`http_get_alloc`: HTTPS → PSRAM 버퍼, crt bundle) | `http_get_alloc` 의 `extra_headers` 로 FR24 인증 헤더를 넘긴다 |
+| `components/net/` | `wifi_mgr.c`(자동 재연결), `time_sync.c`(SNTP), `http_util.c`(`http_get_alloc`: HTTPS → PSRAM 버퍼, crt bundle) | `http_get_alloc` 의 `extra_headers` 로 `Accept` 등 헤더를 넘긴다 |
 | `components/storage/` | LittleFS(`/storage`) 마운트, NVS 설정 로드/저장, 웹 PIN | `app_settings_t` 필드는 아래 9장에 맞게 교체 |
 | `components/app_core/` | 공유 상태 모델 + `APP_EVENT` 이벤트 루프 구조 | 이벤트 ID와 상태 구조체는 이 프로젝트용으로 다시 정의 |
 | `components/ui/` 인프라 | `ui_core.c`(esp_lvgl_port, 이벤트 → LVGL 태스크), `ui_theme.c`, `lv_mem_psram.c`(LVGL 힙 → PSRAM), `status_bar.c`, `pages/page_settings.c`(Wi-Fi 스캔·키보드, 회전, 언어) | 페이지/뷰 구조는 3·7장에 맞게 교체 |
@@ -68,61 +68,55 @@ Waveshare **ESP32-S3-Touch-LCD-7**(7인치 800x480 RGB LCD, GT911 터치, 8MB Oc
 - 내부 SRAM 이 가장 부족한 자원이다(RGB bounce buffer 32KB, Wi-Fi, TLS). **TLS 세션은 동시에 하나만** 연다.
 - 백라이트는 밝기 조절이 안 된다(ON/OFF). 첫 화면을 그린 뒤 켠다.
 
-## 4. Flightradar24 API
+## 4. 데이터 소스 (무료·개방형)
 
-공식 API(유료 구독, 크레딧 과금)를 사용한다. **비공식 피드(`data-cloud.flightradar24.com` 등) 스크래핑은 금지.**
-사양은 공식 Python SDK(`github.com/Flightradar24/fr24api-sdk-python`) 기준이며, 세부 값(크레딧 단가, 요청 제한)은
-구현 전에 API 포털 문서(`https://fr24api.flightradar24.com/docs`)에서 다시 확인한다.
+Flightradar24 공식 API 는 유료 구독이 필요하고 피더용 무료 API 가 없으므로 쓰지 않는다(2026-12 결정).
+**키 없이 쓸 수 있는 공개 데이터만** 사용한다. 이용 조건은 바뀔 수 있으므로 구현·릴리스 전에 각 사이트에서 다시 확인한다.
 
-### 4.1 공통
+### 4.1 항공기 위치: 공개 ADS-B 집계 API
 
-- Base URL: `https://fr24api.flightradar24.com`
-- 헤더 (`http_get_alloc` 의 `extra_headers`, CRLF 구분):
-  ```
-  Accept: application/json
-  Accept-Version: v1
-  Authorization: Bearer <API_TOKEN>
-  ```
-- 토큰은 NVS 에 저장하고, 로그·웹 응답·화면에 **절대 평문으로 출력하지 않는다**(웹 `/api/settings` 는 설정 여부만 반환, 로그는 앞 4자리 + `***`).
-- 오류 코드 처리:
-  | 코드 | 의미 | 동작 |
-  |---|---|---|
-  | 400 | 파라미터 오류 | 로그 + 화면 상태줄에 오류, 재시도 안 함 |
-  | 401 | 토큰 오류 | 폴링 중지, "API 키 확인" 표시 |
-  | 402 | 크레딧 소진 | 폴링 중지, "크레딧 소진" 표시. 다음 날 또는 설정 변경 시 재개 |
-  | 404 | 공항 없음 등 | "공항을 찾을 수 없음" |
-  | 429 | 요청 한도 초과 | 지수 백오프(10s → 20s → … 최대 5분) |
-  | 5xx / 통신 오류 | | 백오프 후 재시도, 마지막 데이터는 "오래됨" 표시와 함께 유지 |
-- 개발 중에는 포털의 **sandbox 토큰**(크레딧 소모 없음)을 사용한다. Kconfig 옵션 `APP_FR24_USE_SANDBOX` 로 전환할 수 있게 한다
-  (sandbox 의 Base URL/토큰 사용법은 포털 문서를 확인해 그대로 따른다).
-
-### 4.2 사용하는 엔드포인트
-
-| 용도 | 요청 | 주요 응답 필드 |
+| 제공자 | 요청 | 조건 (2026-12 확인) |
 |---|---|---|
-| 공항 정보 (공항 변경 시 1회, 결과는 NVS 캐시) | `GET /api/static/airports/{IATA 또는 ICAO}/full` | `name, lat, lon, elevation, iata, icao, city, country{code,name}, timezone{name,offset}, runways[]{designator, heading, length, width, elevation, thr_coordinates[lat,lon], surface}` |
-| 지도 영역 항공기 (주기 폴링) | `GET /api/live/flight-positions/full?bounds=N,S,W,E&limit=…` | `data[]{fr24_id, flight, callsign, lat, lon, track, alt, gspeed, vspeed, squawk, timestamp, source, hex, type, reg, painted_as, operating_as, orig_iata, orig_icao, dest_iata, dest_icao, eta}` |
-| (선택) 가벼운 폴링 | `GET /api/live/flight-positions/light?bounds=…` | `fr24_id, lat, lon, track, alt, gspeed, vspeed, squawk, timestamp, source, hex, callsign` |
-| (선택) 단일 항공기 상세 | `GET /api/live/flight-positions/full?callsigns=XXX` | 위 full 과 같음 |
-| 사용량 확인 | `GET /api/usage?period=24h` (`24h`, `7d`, `30d` 등) | `data[]{endpoint, request_count, credits}` |
+| **adsb.fi open data** (기본) | `GET https://opendata.adsb.fi/api/v3/lat/{lat}/lon/{lon}/dist/{nm}` (최대 250 NM) | 키 없음, **1 req/s**, **개인·비상업 용도만**, **출처(adsb.fi)와 홈페이지 링크 표기 필수**. 400/401/403/404/429 응답이 반복되면 IP 가 일시 차단됨 (`github.com/adsbfi/opendata`) |
+| adsb.lol (대체) | `GET https://api.adsb.lol/v2/point/{lat}/{lon}/{nm}` (최대 250 NM) | 현재 키 없음, 한도는 부하에 따라 동적, 앞으로 피더에게 키를 줄 예정이라고 안내. API 저장소는 2026-11 보관 처리됨 |
 
-- `bounds` 형식은 **`north,south,west,east`** (위도, 위도, 경도, 경도 순, 소수 도). `north > south` 여야 한다.
-  소수점 3자리면 충분하다(약 100m).
-- 단위: `alt` 피트, `gspeed` 노트, `vspeed` ft/min, `track` 도(진북 기준 0–359). `timestamp`·`eta` 는 ISO 8601 UTC 문자열.
-- 응답의 선택 필드는 빠질 수 있다(`cJSON_GetObjectItem` 결과 NULL 체크 필수). 문자열은 고정 길이 버퍼에 잘라서 복사한다.
-- 기본 전략: **full 엔드포인트 하나로 폴링**한다(탭했을 때 추가 요청이 필요 없음). light + 탭 시 full 조회 방식은
-  크레딧 단가를 확인한 뒤 더 싸면 Kconfig 선택지로 추가한다.
+- 두 제공자 모두 readsb / ADSBexchange v2 형식으로 응답한다: `{"ac":[...], "msg", "now"(ms), "total", ...}`.
+  항목 필드: `hex`(ICAO 주소, TIS-B 는 `~` 접두), `flight`(콜사인, 공백 채움), `r`(등록번호), `t`(ICAO 기종), `category`,
+  `alt_baro`(ft 숫자 또는 `"ground"`), `alt_geom`, `gs`(kt), `track`/`true_heading`(도), `baro_rate`/`geom_rate`(ft/min),
+  `squawk`, `emergency`, `lat`, `lon`, `seen_pos`(초), `type`(위치 출처: `adsb_icao`, `mlat`, `tisb_*` …).
+- 선택 필드는 빠지거나 null 일 수 있다(`cJSON_GetObjectItem` 결과 NULL 체크 필수). 문자열은 고정 길이 버퍼에 잘라서 복사한다.
+- **출발/도착 공항(노선)과 항공편 번호는 제공되지 않는다.** 노선 조회는 공개·무료이고 조건이 명확한 소스를 찾은 경우에만 추가한다.
+- 지상 차량·장애물(`category` C*), 지상국(`t` = `TWR`/`GND`)은 표시하지 않는다.
+- airplanes.live 는 2026-12 현재 API 가 유료 요금제로 바뀌어(403 + 요금제 안내) 쓰지 않는다.
+- **다른 서비스의 웹사이트 내부 피드(비공개 엔드포인트) 스크래핑은 금지.** 공개 API 로 문서화된 것만 쓴다.
 
-### 4.3 크레딧 관리 (필수 구현)
+### 4.2 요청 방식
 
-크레딧은 요청 수와 반환된 항공기 수에 따라 차감되므로(정확한 단가는 포털 확인), 화면 밖 항공기를 받지 않는 것이 핵심이다.
+1. 요청 영역은 **현재 화면에 보이는 지도 영역 + 10% 여유**(`geo_bounds_t`)로 계산한다. API 는 원(중심 + 반경) 질의만 받으므로
+   중심 = 영역 가운데, 반경 = 중심에서 가장 먼 모서리까지 거리(해리, 올림)로 요청하고, **영역 밖 항공기는 버린다**.
+2. 반경은 `APP_MAX_RADIUS_NM`(기본 120 NM, 최대 250)으로 제한한다. 응답은 항공기 1대에 약 1KB 이므로 넓을수록 커진다.
+3. 남은 항공기 중 **중심에서 가까운 순으로 `max_aircraft` 대**(기본 100, 최대 150)만 스냅샷에 넣는다.
+4. 폴링 주기는 설정값(기본 10초, 범위 5–120초). adsb.fi 의 1 req/s 보다 훨씬 느리게 유지한다.
+5. 다음 경우 폴링을 멈춘다: 설정 화면이 열려 있음, 백라이트 OFF(화면 꺼짐 예약 시간), Wi-Fi 끊김, 400/404.
+6. 상태줄에 마지막 갱신 시각(또는 오류)을 표시하고, 지도 화면에 **항공기 데이터 출처**("Aircraft: adsb.fi (https://adsb.fi)")를 항상 표시한다.
 
-1. `bounds` 는 **현재 화면에 보이는 지도 영역 + 10% 여유**로만 계산한다. 별도 "반경" 개념을 두지 않는다.
-2. 폴링 주기는 설정값(기본 15초, 범위 5–120초).
-3. `limit` 파라미터로 1회 최대 항공기 수를 제한한다(기본 100).
-4. 다음 경우 폴링을 멈춘다: 설정 화면이 열려 있음, 백라이트 OFF(화면 꺼짐 예약 시간), Wi-Fi 끊김, 401/402.
-5. 하루 크레딧 예산(설정값)을 두고, `/api/usage?period=24h` 를 1시간마다 조회해 예산을 넘으면 폴링 주기를 자동으로 늘리거나 멈춘다.
-6. 상태줄에 마지막 갱신 시각과 오늘 사용 크레딧(가능하면)을 표시한다.
+오류 처리:
+
+| 응답 | 동작 |
+|---|---|
+| 400 / 404 | 재시도 안 함. 설정 또는 지도 영역이 바뀌면 재개 (adsb.fi 는 4xx 반복 시 IP 를 차단하므로 반복 금지) |
+| 401 / 403 | "접근 거부" 표시, 백오프 (제공자가 키를 요구하게 되었거나 차단) |
+| 429 | 지수 백오프(10s → 20s → … 최대 5분) |
+| 5xx / 통신 / JSON 오류 | 백오프(폴링 주기보다 짧지 않게) 후 재시도, 마지막 데이터는 "오래됨" 표시와 함께 유지 |
+
+### 4.3 공항 정보: OurAirports (퍼블릭 도메인)
+
+- `tools/make_airports.py` 가 `https://davidmegginson.github.io/ourairports-data/` 의 `airports.csv`, `runways.csv` 를 받아
+  대형·중형 공항(+ 정기편과 IATA 코드가 있는 소형 공항)만 골라 `assets/airports.tsv`(탭 구분, 약 750KB)를 만든다.
+  이 파일은 LittleFS 이미지(`/storage/airports.tsv`)에 들어간다. 데이터를 갱신하려면 스크립트를 다시 실행해 커밋한다.
+- 형식: `ICAO \t IATA \t lat \t lon \t elevation_ft \t country \t city \t name \t runways`,
+  runways = `le_ident,le_lat,le_lon,le_hdg,he_ident,he_lat,he_lon,he_hdg,length_ft` 를 `;` 로 구분 (`components/services/airport_db.h`).
+- 공항 조회는 네트워크가 필요 없다(`net_worker` 에서 파일을 한 줄씩 읽음, LVGL 태스크에서 하지 않는다).
 
 ## 5. 기능 요구사항
 
@@ -141,27 +135,27 @@ Waveshare **ESP32-S3-Touch-LCD-7**(7인치 800x480 RGB LCD, GT911 터치, 8MB Oc
 ```
 
 - **공항 입력**: 상태줄의 공항 이름을 탭하면 입력 화면(LVGL 키보드, 대문자 영문/숫자, 3–4자). 최근 공항 5개를 버튼으로 보여 준다(NVS).
-  입력 → `/api/static/airports/{code}/full` 조회 → 성공 시 지도 중심 이동, 실패 시 오류 메시지.
+  입력 → 공항 표(`airport_db`) 조회 → 성공 시 지도 중심 이동, 실패 시 오류 메시지.
 - **지도**: Web Mercator 래스터 타일(256x256). 기본 줌 9(공항 주변 약 ±80km), 범위 6–12.
   핀치 줌은 GT911 멀티터치가 필요하므로 1차 구현은 [+]/[-] 버튼과 더블 탭, 드래그 이동만 지원.
-- **공항 표시**: 공항 중심 마커, `runways[].thr_coordinates` 로 활주로를 선(`lv_line`)으로 그린다.
+- **공항 표시**: 공항 중심 마커, 활주로 양 끝 좌표(`runways[]`, `geo_runway_reciprocal` 로 짝짓기)로 활주로를 선(`lv_line`)으로 그린다.
 - **항공기 아이콘**: 24x24 비행기 이미지(ARGB8888 또는 A8 + 색상)를 `track` 으로 회전(`lv_image_set_rotation`, 0.1도 단위).
   색상은 고도별(지상 회색, <10,000ft 초록, <25,000ft 노랑, 그 이상 파랑 등, `ui_theme.c` 에 상수로).
-  아이콘 옆에 `flight`(없으면 `callsign`) 라벨. 줌 7 이하에서는 라벨 숨김.
+  아이콘 옆에 `callsign`(없으면 `reg`, 그것도 없으면 `hex`) 라벨. 줌 7 이하에서는 라벨 숨김.
 - **움직임 보간(dead reckoning)**: 폴링 사이에도 1초마다 `gspeed`·`track` 으로 위치를 외삽해 아이콘을 이동한다.
-  새 데이터가 오면 실제 위치로 보정한다. 이것이 폴링 주기를 길게 잡아 크레딧을 아끼는 핵심 장치다.
+  새 데이터가 오면 실제 위치로 보정한다. 이것이 폴링 주기를 길게 잡아 공개 API 부담을 줄이는 핵심 장치다.
 - **항적(trail)**: 항공기별 최근 위치 최대 20개를 PSRAM 링 버퍼에 보관하고 옅은 선으로 표시(설정으로 끄기 가능).
 - **사라짐 처리**: 응답에서 빠진 항공기는 2회 폴링 동안 반투명으로 유지 후 제거.
-- **상세 패널**: 편명/콜사인, 항공사(`operating_as` ICAO), 기종(`type`), 등록번호(`reg`), `orig_iata → dest_iata`,
-  고도(ft, 그리고 m 병기), 속도(kt, km/h 병기), 상승률(ft/min), 헤딩, 스쿽, 데이터 출처(`source`), ETA(KST 변환).
-  스쿽 7500/7600/7700 은 빨간색 강조. 선택된 항공기는 아이콘 테두리 강조 + 지도 갱신 시에도 선택 유지(`fr24_id` 기준).
-- **목록 보기(선택)**: 오른쪽 패널을 "목록" 탭으로 전환하면 공항 거리순 항공기 목록(편명, 고도, 거리).
+- **상세 패널**: 콜사인, 항공사(`operator_icao`), 기종(`type`), 등록번호(`reg`), ICAO 주소(`hex`),
+  고도(ft, 그리고 m 병기, 지상이면 "지상"), 속도(kt, km/h 병기), 상승률(ft/min), 방위, 스쿽, 비상 상태(`emergency`), 위치 출처(`source`), 마지막 수신 시각.
+  스쿽 7500/7600/7700 또는 `emergency` 가 none 이 아니면 빨간색 강조. 선택된 항공기는 아이콘 테두리 강조 + 지도 갱신 시에도 선택 유지(`hex` 기준).
+- **목록 보기(선택)**: 오른쪽 패널을 "목록" 탭으로 전환하면 공항 거리순 항공기 목록(콜사인, 고도, 거리).
 - **언어**: 기존처럼 한국어/영어 전환. 한글 폰트를 불러오지 못하면 영어로 표시.
 
 ### 5.2 웹 설정 페이지 (`http://flight-radar.local`, PIN 인증 유지)
 
-- 공항 코드, FR24 API 토큰(쓰기 전용), 폴링 주기, 1회 최대 항공기 수, 하루 크레딧 예산, 항적 표시, 기본 줌, 화면 꺼짐 시간대
-- 상태: 펌웨어 버전, Wi-Fi, 메모리, 마지막 API 응답 코드/시각, 오늘 사용 크레딧
+- 공항 코드, 데이터 출처(adsb.fi / adsb.lol), 폴링 주기, 최대 표시 항공기 수, 항적 표시, 기본 줌, 화면 꺼짐 시간대
+- 상태: 펌웨어 버전, Wi-Fi, 메모리, 데이터 출처 상태(마지막 응답 코드/시각, 표시 수/영역 안 수, 요청 반경)
 - OTA 확인/설치 (기존 유지)
 - `WEB_HOSTNAME` 을 `flight-radar` 로 바꾸고 `wifi_mgr` 의 DHCP 호스트 이름도 같게 맞춘다.
 
@@ -185,7 +179,7 @@ m/px   = 156543.03392 * cos(lat_rad) / n       // 축척 막대용
 **기본: PC 에서 미리 만든 타일을 SD 카드에 넣는다** (네트워크·TLS·PNG 디코딩 부담 없음).
 
 - `tools/make_tiles.py <ICAO> --zoom 6-12 --radius-km 150 --out F:\tiles`
-  - FR24 API 대신 좌표를 직접 받을 수도 있게 `--lat --lon` 옵션 제공.
+  - 공항 좌표는 `assets/airports.tsv` 에서 찾고, `--lat --lon` 으로 직접 줄 수도 있다.
   - 타일 URL 템플릿과 API 키는 인자/환경 변수로 받는다(예: MapTiler, Stadia, Thunderforest 등 **사전 다운로드를 허용하는 제공자**).
     **OpenStreetMap 공식 타일 서버(`tile.openstreetmap.org`)는 사용 정책상 대량 사전 다운로드를 허용하지 않으므로 기본값으로 쓰지 않는다.**
     선택한 제공자의 이용 약관과 저작권 표기 문구를 README 에 적는다.
@@ -211,7 +205,7 @@ PNG 디코딩이 필요해지므로 이때만 `CONFIG_LV_USE_LODEPNG` 를 켜고
 ```
 main ──► ui ──► board
           │ ├─► map (geo, tile_cache, tile_loader)
-          │ └─► app_core ◄── services (fr24_client, net_worker)
+          │ └─► app_core ◄── services (adsb_client, airport_db, net_worker) ──► map(geo)
           │                       │
           └──────────────────────►net ◄── ota
 storage (settings, LittleFS) : 모두가 사용 가능
@@ -219,8 +213,8 @@ storage (settings, LittleFS) : 모두가 사용 가능
 
 | 컴포넌트 | 파일 | 역할 |
 |---|---|---|
-| `services/` | `fr24_client.c` | URL·헤더 조립, `http_get_alloc` 호출, cJSON 파싱 → `aircraft_t[]`, `airport_t`. LVGL 을 모른다 |
-| | `net_worker.c` | 단일 태스크에서 직렬 처리: 공항 조회 → 항공기 폴링 → 사용량 조회 → OTA 확인. 백오프·크레딧 예산 관리 |
+| `services/` | `adsb_client.c`, `adsb_parse.c`, `airport_db.c` | 제공자별 URL 조립·요청, readsb JSON 파싱 → `aircraft_t[]`, 공항 표 조회 → `airport_t`. LVGL 을 모른다 |
+| | `net_worker.c` | 단일 태스크에서 직렬 처리: 공항 조회 → 항공기 폴링 → OTA 확인. 백오프 |
 | `map/` | `geo.c`, `tile_cache.c`, `tile_loader.c` | 좌표 변환, 타일 LRU, SD 읽기 태스크 |
 | `app_core/` | `app_state.c` | `airport_t`, 항공기 스냅샷(더블 버퍼), 지도 뷰 상태, API 상태 |
 | `ui/` | `ui_core.c`, `status_bar.c`, `pages/page_radar.c`, `pages/page_airport_input.c`, `pages/page_settings.c`, `aircraft_layer.c`, `detail_panel.c` | 화면 |
@@ -228,7 +222,7 @@ storage (settings, LittleFS) : 모두가 사용 가능
 ### 7.2 이벤트 (`app_event_id_t` 재정의)
 
 - 서비스 → UI: `APP_EVT_WIFI_CONNECTED`, `APP_EVT_WIFI_DISCONNECTED`, `APP_EVT_WIFI_SCAN_DONE`, `APP_EVT_TIME_SYNCED`,
-  `APP_EVT_AIRPORT_UPDATED`, `APP_EVT_AIRPORT_ERROR`(data: HTTP 상태), `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS`(코드, 크레딧),
+  `APP_EVT_AIRPORT_UPDATED`, `APP_EVT_AIRPORT_ERROR`(data: `airport_db_result_t`), `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS`(상태, HTTP 코드),
   `APP_EVT_TILE_READY`(data: z/x/y), `APP_EVT_OTA_*`(기존)
 - UI → 서비스: `APP_EVT_REQ_SET_AIRPORT`(data: 코드 문자열), `APP_EVT_REQ_VIEW_CHANGED`(data: 새 bounds — net_worker 가 다음 폴링에 사용,
   이동이 끝나고 500ms 후 1회만 발행), `APP_EVT_REQ_REFRESH`, `APP_EVT_REQ_WIFI_SCAN`, `APP_EVT_REQ_TILES`(data: 필요한 타일 목록),
@@ -240,14 +234,13 @@ storage (settings, LittleFS) : 모두가 사용 가능
 #define APP_MAX_AIRCRAFT 150
 
 typedef struct {
-    char     fr24_id[12];
-    char     flight[10], callsign[10], hex[8], type[6], reg[12];
-    char     operating_as[4], orig_iata[4], dest_iata[4], orig_icao[5], dest_icao[5];
-    char     squawk[5], source[12];
+    char     hex[7], callsign[9], operator_icao[4], reg[12], type[5], category[3];
+    char     squawk[5], emergency[10], source[14];
     double   lat, lon;
     int32_t  alt_ft;
+    bool     on_ground, has_track;
     int16_t  gspeed_kt, track_deg, vspeed_fpm;
-    time_t   ts_utc, eta_utc;      // ISO 8601 → time_t (timegm 대체 함수 직접 구현, TZ 영향 없게)
+    time_t   ts_utc;               // 응답 "now" - seen_pos
 } aircraft_t;
 
 typedef struct {
@@ -264,7 +257,7 @@ typedef struct {
 | 태스크 | 코어 | 우선순위 | 스택 | 비고 |
 |---|---|---|---|---|
 | Wi-Fi/lwIP (시스템) | 0 | | | |
-| `net_worker` | 0 | 5 | 10KB 내부 RAM (TLS) | FR24·OTA HTTPS 직렬 처리 |
+| `net_worker` | 0 | 5 | 10KB 내부 RAM (TLS) | ADS-B·OTA HTTPS 직렬 처리, 공항 표 조회 |
 | `lvgl` (esp_lvgl_port) | 1 | 4 | 12KB 내부 RAM | 렌더링, 1초 외삽 타이머 |
 | `tile_loader` | 1 | 2 | 4KB | SD → PSRAM 타일 |
 | `httpd` | 0 | 5 | 6KB | 웹 설정 |
@@ -278,9 +271,9 @@ typedef struct {
 | 타일 캐시 24장 | 3.0MB |
 | LVGL 힙·객체 (항공기 풀 포함) | ~1MB |
 | 한글 TTF + 글리프 캐시 | ~1.5MB |
-| HTTP 응답 버퍼 + cJSON 트리 (full 100대 기준 수십 KB, 여유 있게) | ~300KB |
+| HTTP 응답 버퍼 + cJSON 트리 (항공기 1대 약 1KB + 트리 3–4배. 줌 9 에서 100대면 약 0.5MB) | 0.5–1MB (폴링 중에만) |
 | 항공기 스냅샷 x2 + 항적 | ~100KB |
-| 여유 | ~0.5MB |
+| 여유 | 거의 없음 → 부팅·폴링 로그의 PSRAM 여유량으로 확인하고, 부족하면 타일 캐시 장수나 반경 상한을 줄인다 |
 
 부팅 로그에 내부 RAM / PSRAM 여유량을 찍고(기존 main 과 같은 방식), 폴링 1회 후에도 다시 찍어 누수를 확인한다.
 
@@ -290,7 +283,7 @@ typedef struct {
 - ```powershell
   . C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1
   idf.py set-target esp32s3
-  idf.py menuconfig     # "Flight Radar Configuration": Wi-Fi, 기본 공항, FR24 토큰(개발용), sandbox
+  idf.py menuconfig     # "Flight Radar Configuration": Wi-Fi, 기본 공항, 데이터 출처, 폴링 주기
   idf.py build
   idf.py -p COMx flash monitor
   ```
@@ -305,14 +298,14 @@ typedef struct {
 | `wifi_ssid`, `wifi_pass` | "" | `APP_WIFI_SSID/PASSWORD` |
 | `rotation`, `language` | 0°, KO | |
 | `airport_code[5]` | `RKSI` | `APP_DEFAULT_AIRPORT` |
-| `fr24_token` | "" (**별도 NVS 키**, 설정 구조체에 넣지 않음 — 길이가 길고 자주 복사되므로) | `APP_FR24_TOKEN` (개발용) |
-| `poll_interval_s` | 15 | `APP_FR24_POLL_SEC` (5–120) |
-| `max_aircraft` | 100 | `APP_FR24_LIMIT` |
-| `daily_credit_budget` | 0(=무제한) | |
+| `data_source` | adsb.fi | `APP_SOURCE_ADSB_FI` / `APP_SOURCE_ADSB_LOL` |
+| `poll_interval_s` | 10 | `APP_POLL_SEC` (5–120) |
+| `max_aircraft` | 100 | `APP_MAX_AIRCRAFT` (1–150, 가까운 순) |
+| (요청 반경 상한) | 120 NM | `APP_MAX_RADIUS_NM` (Kconfig 만) |
 | `default_zoom` | 9 | |
 | `show_trails` | true | |
 | `screen_off_start/end` | 비활성 | |
-| 최근 공항 5개, 마지막 공항 정보 캐시(`airport_t`) | | (별도 NVS 키) |
+| 최근 공항 5개 | | (별도 NVS 키) |
 
 ## 10. 코딩 규칙 (기존 저장소 규칙 계승)
 
@@ -325,10 +318,10 @@ typedef struct {
 6. 큰 버퍼(> 4KB)는 `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`. TLS·NVS·플래시 쓰기를 하는 태스크 스택은 내부 RAM.
 7. 모든 `esp_err_t` 반환값을 확인한다. 초기화 실패 중 기기 동작에 필수가 아닌 것(웹 서버, SD, 폰트)은 경고 후 계속 진행.
 8. 문자열 복사는 `strlcpy`/`snprintf` 로 길이 제한. API 응답 필드 길이를 믿지 않는다.
-9. 비밀값(API 토큰, Wi-Fi 비밀번호)을 로그·Git 에 남기지 않는다. `sdkconfig` 는 커밋하지 않는다(`.gitignore` 확인).
+9. 비밀값(Wi-Fi 비밀번호 등)을 로그·Git 에 남기지 않는다. `sdkconfig` 는 커밋하지 않는다(`.gitignore` 확인).
 10. 새 파일 상단에 한 줄 역할 주석, 공개 헤더에는 스레드 안전성(어느 태스크에서 호출 가능한지)을 적는다.
 11. 순수 로직(`geo.c`, ISO 8601 파서, bounds 계산, JSON 파서)은 하드웨어 없이 테스트할 수 있게 분리하고
-    `test/` 에 IDF Unity 테스트(또는 host 빌드 테스트)를 둔다. FR24 응답 예시 JSON 을 `test/fixtures/` 에 저장해 파서를 검증한다.
+    `test/` 에 IDF Unity 테스트(또는 host 빌드 테스트)를 둔다. ADS-B 응답 예시 JSON 과 공항 표 예시를 `test/fixtures/` 에 저장해 파서를 검증한다.
 
 ## 11. 작업 순서와 완료 기준
 
@@ -336,20 +329,22 @@ typedef struct {
 
 1. **정리**: 2.2 의 파일 삭제, 이벤트/설정/Kconfig 정리, 빈 레이더 페이지 + 상태줄 + 설정 페이지만 남긴다.
    → 완료: 부팅, Wi-Fi 연결, 시각 표시, 설정 페이지 동작, 웹 설정 접속, 삭제 대상 grep 결과 없음.
-2. **FR24 클라이언트**: `fr24_client.c` + `test/fixtures` 기반 파서 테스트. 공항 조회와 bounds 폴링을 시리얼 로그로 확인(sandbox 토큰).
-   → 완료: 오류 코드별(401/402/404/429) 동작이 표에 맞음, 토큰이 로그에 없음.
+2. **데이터 클라이언트**: `adsb_client.c`·`adsb_parse.c`·`airport_db.c` + `tools/make_airports.py` + `test/fixtures` 기반 파서 테스트.
+   공항 조회와 영역 폴링을 시리얼 로그로 확인.
+   → 완료: 오류 코드별(400/403/429/5xx) 동작이 4.2 표에 맞음, 공항 표에서 ICAO·IATA 모두 찾음.
 3. **지도**: `geo.c` + 테스트, `tools/make_tiles.py`, `tile_cache`/`tile_loader`, 지도 표시·드래그·줌.
    → 완료: 공항 중심으로 타일이 이음새 없이 표시, 타일 없을 때 격자 표시, 드래그 중 30fps 이상(`CONFIG_LV_USE_SYSMON` 으로 일시 확인).
 4. **항공기 레이어**: 객체 풀, 아이콘 회전·색상·라벨, 1초 외삽, 사라짐 처리, 항적.
    → 완료: 100대 표시 시 UI 끊김 없음, 폴링 사이 아이콘이 자연스럽게 이동.
 5. **상호작용**: 공항 입력 화면, 최근 공항, 상세 패널, (선택) 목록 탭.
-6. **크레딧 관리 + 웹 설정**: 4.3 전부, 웹 페이지 항목, 상태 표시.
-7. **마무리**: OTA 저장소 이름 변경, README·docs 재작성(하드웨어, 빌드, 타일 만들기, FR24 키 발급, 지도 저작권 표기), 릴리스 워크플로 확인.
+6. **폴링 제어 + 웹 설정**: 4.2 의 폴링 중지 조건(설정 화면, 화면 꺼짐), 웹 페이지 항목, 상태 표시.
+7. **마무리**: OTA 저장소 이름 변경, README·docs 재작성(하드웨어, 빌드, 타일·공항 표 만들기, 데이터 출처와 이용 조건, 지도 저작권 표기), 릴리스 워크플로 확인.
 
 ## 12. 하지 말 것
 
 - `board_pins.h` 의 핀·타이밍 값, `board_lcd.c` 의 bounce buffer 설정, `sdkconfig.defaults` 의 PSRAM/XIP/RGB 항목을 이유 없이 바꾸지 않는다.
-- Flightradar24 웹사이트의 비공식 엔드포인트를 쓰지 않는다. 공식 API 와 토큰만 사용한다.
+- 웹사이트 내부의 비공개 피드(Flightradar24 `data-cloud` 등)를 스크래핑하지 않는다. 문서화된 공개 API 만, 그 이용 조건(요청 한도, 비상업, 출처 표기) 안에서 쓴다.
+- 항공기 데이터 출처 표기와 지도 저작권 표기를 지도 화면에서 숨기지 않는다.
 - 폴링 주기를 5초 미만으로 허용하지 않는다. 화면이 꺼져 있거나 설정 화면에 있을 때 폴링하지 않는다.
 - 지도 타일 제공자의 약관을 어기는 대량 다운로드를 하지 않는다. 지도 화면에 저작권 표기를 항상 표시한다.
 - LVGL 태스크에서 HTTP·SD 파일 I/O 를 하지 않는다.

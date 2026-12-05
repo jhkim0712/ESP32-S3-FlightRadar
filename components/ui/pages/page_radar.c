@@ -1,5 +1,5 @@
 // 레이더 화면: 지도(타일) + 항공기 레이어 + 상세 패널.
-// 2단계: 공항 정보와 받은 항공기 수만 보여 준다 (FR24 연결 확인용). 지도는 3단계, 항공기는 4단계에서 채운다.
+// 임시 화면: 공항 정보와 받은 항공기 수만 보여 준다 (데이터 연결 확인용). 지도로 바뀌는 중 (3단계).
 
 #include "ui_internal.h"
 
@@ -38,7 +38,7 @@ static void aircraft_cb(lv_observer_t *o, lv_subject_t *s)
     char first[3][12] = { "", "", "" };
     for (int i = 0; snap && i < count && i < 3; i++) {
         const aircraft_t *ac = &snap->items[i];
-        snprintf(first[i], sizeof(first[i]), "%s", ac->flight[0] ? ac->flight : ac->callsign);
+        snprintf(first[i], sizeof(first[i]), "%s", ac->callsign[0] ? ac->callsign : ac->hex);
     }
     app_state_aircraft_unlock();
     if (lv_subject_get_int(s) == 0) {

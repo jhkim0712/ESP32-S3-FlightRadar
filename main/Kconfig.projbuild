@@ -28,38 +28,60 @@ menu "Flight Radar Configuration"
                 Korea Standard Time (UTC+9). POSIX TZ uses the inverted sign, hence KST-9.
     endmenu
 
-    menu "Flightradar24 API"
+    menu "Aircraft data"
         config APP_DEFAULT_AIRPORT
             string "Default airport (IATA or ICAO)"
             default "RKSI"
             help
-                3 letter IATA (ICN) or 4 letter ICAO (RKSI) code. Used until an
-                airport is chosen on the device or the web settings page.
+                3 letter IATA (ICN) or 4 letter ICAO (RKSI) code. Looked up in
+                the airport table in LittleFS (assets/airports.tsv, made by
+                tools/make_airports.py from OurAirports data).
 
-        config APP_FR24_TOKEN
-            string "API token (development only)"
-            default ""
+        choice APP_SOURCE
+            prompt "Default aircraft position source"
+            default APP_SOURCE_ADSB_FI
             help
-                Development default only. The token saved in NVS (device or web
-                settings page) takes precedence. Never commit sdkconfig: it
-                would contain this token.
+                Free public ADS-B aggregator APIs without an API key. Both
+                return the readsb / ADSBexchange v2 "ac" JSON format. Can be
+                changed later in the settings page.
 
-        config APP_FR24_USE_SANDBOX
-            bool "Use the sandbox environment"
-            default n
-            help
-                Send requests to the FR24 API sandbox (no credits used, fixed
-                test data). Use a sandbox token from the API portal.
+            config APP_SOURCE_ADSB_FI
+                bool "adsb.fi open data (personal, non-commercial use)"
+            config APP_SOURCE_ADSB_LOL
+                bool "adsb.lol"
+        endchoice
 
-        config APP_FR24_POLL_SEC
+        config APP_POLL_SEC
             int "Default polling interval (seconds)"
             range 5 120
-            default 15
+            default 10
+            help
+                adsb.fi allows 1 request per second per client. Positions are
+                extrapolated every second between polls.
 
-        config APP_FR24_LIMIT
-            int "Default maximum aircraft per request"
+        config APP_MAX_AIRCRAFT
+            int "Default maximum aircraft shown (nearest first)"
             range 1 150
             default 100
+
+        config APP_MAX_RADIUS_NM
+            int "Maximum query radius (NM)"
+            range 10 250
+            default 120
+            help
+                The query is a circle around the map centre that covers the
+                visible map. Zoomed far out it is limited to this radius to
+                keep the JSON response (about 1 KB per aircraft) small.
+    endmenu
+
+    menu "Map"
+        config APP_MAP_ATTRIBUTION
+            string "Map attribution (fallback)"
+            default "(c) OpenStreetMap contributors"
+            help
+                Copyright notice shown on the map at all times. The first line
+                of /sdcard/tiles/attribution.txt (written by tools/make_tiles.py)
+                overrides it, so it matches the tile provider actually used.
     endmenu
 
     menu "OTA (GitHub Releases)"

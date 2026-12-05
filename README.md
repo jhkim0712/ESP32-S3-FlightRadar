@@ -2,19 +2,31 @@
 
 [Waveshare ESP32-S3-Touch-LCD-7](https://www.waveshare.com/wiki/ESP32-S3-Touch-LCD-7)(7인치 800x480 RGB LCD, GT911 터치,
 8MB Octal PSRAM, 16MB Flash)에서 동작하는 **공항 주변 실시간 항공기 레이더** 펌웨어입니다.
-공항 코드(IATA `ICN` / ICAO `RKSI`)를 입력하면 그 공항을 중심으로 지도를 띄우고, [Flightradar24 공식 API](https://fr24api.flightradar24.com)
-로 화면 영역 안의 항공기를 받아 아이콘과 편명으로 표시합니다.
+공항 코드(IATA `ICN` / ICAO `RKSI`)를 입력하면 그 공항을 중심으로 지도를 띄우고, 키 없이 쓰는 공개 ADS-B 네트워크
+([adsb.fi open data](https://github.com/adsbfi/opendata), 대체: [adsb.lol](https://adsb.lol))에서 화면 영역 안의 항공기를 받아
+아이콘과 콜사인으로 표시합니다. 공항 정보는 [OurAirports](https://ourairports.com/data/)(퍼블릭 도메인) 데이터로 만든 표를 기기에 내장합니다.
+
+## 데이터 출처와 이용 조건
+| 데이터 | 출처 | 조건 |
+|---|---|---|
+| 항공기 위치 (기본) | [adsb.fi open data](https://github.com/adsbfi/opendata) | **개인·비상업 용도만**, 1초에 1회 이하, 출처(adsb.fi)와 홈페이지 링크 표기 필수. 지도 화면에 항상 표시합니다 |
+| 항공기 위치 (대체) | [adsb.lol](https://adsb.lol) | 현재 키 없음, 요청 한도는 서버 부하에 따라 달라짐 |
+| 공항·활주로 | [OurAirports](https://ourairports.com/data/) | 퍼블릭 도메인 |
+| 지도 타일 | `tools/make_tiles.py` 로 받은 제공자 | 제공자 약관과 저작권 표기를 따릅니다 (3단계) |
+
+Flightradar24 공식 API 는 유료 구독이 필요해(피더용 무료 API 없음) 사용하지 않습니다.
+출발/도착 공항(노선)은 공개 ADS-B 데이터에 없어 표시하지 않습니다.
 
 하드웨어 연결, 빌드 설정, 공통 인프라(Wi-Fi, NTP, HTTPS, 설정, 웹 설정, OTA)는
 [jhkim0712/ESP32-S3-Touch-LCD-7](https://github.com/jhkim0712/ESP32-S3-Touch-LCD-7) 스마트 디스플레이 프로젝트에서 가져왔습니다.
 
 ## 진행 상황
 - [x] 1단계 정리: 기반 프로젝트의 사진/날씨/주가/음악 기능 삭제, 이벤트·설정·Kconfig 정리, 빈 레이더 화면 + 상태 표시줄 + 설정 화면 + 웹 설정
-- [x] 2단계 FR24 클라이언트 (공항 조회·캐시, bounds 폴링, 오류 코드 처리, 사용량, 파서 테스트)
+- [x] 2단계 데이터 클라이언트 (공개 ADS-B API 폴링, OurAirports 공항 표, 오류 코드 처리, 파서 테스트)
 - [ ] 3단계 지도 (Web Mercator 좌표 변환, SD 카드 타일, 드래그·줌)
 - [ ] 4단계 항공기 레이어 (아이콘 회전·색상, 1초 외삽, 항적)
 - [ ] 5단계 상호작용 (공항 입력 화면, 최근 공항, 상세 패널)
-- [ ] 6단계 크레딧 관리 + 웹 설정 상태 표시
+- [ ] 6단계 폴링 제어(설정 화면·화면 꺼짐 시 중지) + 웹 설정 상태 표시
 - [ ] 7단계 마무리 (OTA 저장소, 문서, 릴리스)
 
 ## 빌드 및 플래시
@@ -22,19 +34,18 @@ ESP-IDF **v6.1 이상**이 필요합니다. EIM(ESP-IDF Installation Manager)으
 ```powershell
 . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1   # 설치한 버전에 맞게
 idf.py set-target esp32s3
-idf.py menuconfig        # "Flight Radar Configuration": Wi-Fi, 기본 공항, FR24 토큰(개발용), sandbox
+idf.py menuconfig        # "Flight Radar Configuration": Wi-Fi, 기본 공항, 데이터 출처, 폴링 주기
 idf.py build
 idf.py -p COMx flash monitor
 ```
-> `sdkconfig` 에는 Wi-Fi 비밀번호와 API 토큰이 들어갈 수 있으므로 커밋하지 않습니다 (`.gitignore`).
+> `sdkconfig` 에는 Wi-Fi 비밀번호가 들어갈 수 있으므로 커밋하지 않습니다 (`.gitignore`).
 > Windows(한글 로케일)에서는 `sdkconfig.defaults`, `Kconfig.projbuild`, `partitions*.csv`, `CMakeLists.txt` 에 한글을 쓰면 안 됩니다.
 
 ## 설정
-- **기기**: 상태 표시줄의 톱니바퀴 → Wi-Fi(검색), 공항 코드, FR24 API 토큰, 갱신 주기, 언어, 화면 회전
+- **기기**: 상태 표시줄의 톱니바퀴 → Wi-Fi(검색), 공항 코드, 데이터 출처, 갱신 주기, 언어, 화면 회전
 - **웹**: 같은 Wi-Fi 의 브라우저에서 `http://flight-radar.local` (안 되면 기기 설정 화면의 IP 주소).
-  기기 설정 화면 > **웹 설정**에 표시된 6자리 PIN 을 입력합니다. 위 항목에 더해 1회 최대 항공기 수, 하루 크레딧 예산,
+  기기 설정 화면 > **웹 설정**에 표시된 6자리 PIN 을 입력합니다. 위 항목에 더해 최대 표시 항공기 수,
   기본 줌, 항적 표시, 화면 꺼짐 예약을 바꿀 수 있고, 펌웨어 업데이트 확인/설치와 재시작도 할 수 있습니다.
-- **FR24 API 토큰**은 저장한 뒤 화면·웹·로그 어디에도 다시 표시되지 않습니다 (로그에는 앞 4자리만).
 
 ## 폴더 구조
 ```
@@ -42,15 +53,23 @@ main/            진입점, menuconfig 항목(Kconfig.projbuild)
 components/
   board/         핀 매핑, CH422G IO 확장기, RGB LCD, GT911 터치, SD 카드
   app_core/      공유 상태 모델 + 앱 이벤트
-  storage/       LittleFS, NVS 설정, FR24 토큰
+  storage/       LittleFS, NVS 설정
   net/           Wi-Fi, SNTP, HTTPS 헬퍼
-  services/      fr24_client/fr24_parse (FR24 API), net_worker (조회·폴링·OTA 확인 - HTTPS 직렬 처리)
+  map/           Web Mercator 좌표 변환, 타일 캐시, SD 카드 타일 읽기 태스크
+  services/      adsb_client/adsb_parse (공개 ADS-B API), airport_db (공항 표), net_worker (조회·폴링·OTA 확인 - HTTPS 직렬 처리)
   ota/           GitHub Release OTA
   ui/            LVGL 화면 (레이더, 설정, 상태 표시줄)
   web/           웹 설정 페이지 (HTTP 서버, REST API, mDNS)
 docs/            설계 문서
-test/            파서 단위 테스트 앱 (IDF Unity) + FR24 응답 예시
-tools/           make_fonts.py (한글 폰트 서브셋)
+test/            파서·좌표 단위 테스트 앱 (IDF Unity) + 응답·공항 표 예시
+tools/           make_fonts.py (한글 폰트 서브셋), make_airports.py (공항 표)
+```
+
+## 공항 표 (LittleFS)
+`assets/airports.tsv` 는 `tools/make_airports.py` 가 OurAirports 의 `airports.csv`·`runways.csv` 로 만든 표입니다
+(대형·중형 공항 + 정기편·IATA 코드가 있는 소형 공항, 약 5,800곳). 데이터를 새로 받으려면:
+```powershell
+C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe tools\make_airports.py   # 표준 라이브러리만 사용
 ```
 
 ## 폰트 (LittleFS)

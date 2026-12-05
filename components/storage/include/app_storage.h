@@ -37,6 +37,13 @@ typedef enum {
 #define SETTINGS_ZOOM_MAX           12
 #define SETTINGS_ZOOM_DEFAULT       9
 
+// 항공기 위치 데이터 제공자 (둘 다 키 없이 쓰는 공개 API, 응답 형식 같음: readsb "ac" 배열)
+typedef enum {
+    DATA_SOURCE_ADSB_FI  = 0,   // opendata.adsb.fi  (개인·비상업, 1 req/s, 출처 표기 필수)
+    DATA_SOURCE_ADSB_LOL = 1,   // api.adsb.lol
+    DATA_SOURCE_COUNT,
+} data_source_t;
+
 typedef struct {
     char          wifi_ssid[33];
     char          wifi_pass[65];
@@ -44,8 +51,8 @@ typedef struct {
     app_lang_t    language;
     char          airport_code[5];       // IATA(3) 또는 ICAO(4), 대문자
     int           poll_interval_s;       // SETTINGS_POLL_MIN_S..MAX_S
-    int           max_aircraft;          // 1회 요청 limit, 1..SETTINGS_MAX_AIRCRAFT_MAX
-    int           daily_credit_budget;   // 0 = 무제한
+    int           max_aircraft;          // 화면에 표시할 최대 항공기 수 (가까운 순), 1..SETTINGS_MAX_AIRCRAFT_MAX
+    data_source_t data_source;
     int           default_zoom;          // SETTINGS_ZOOM_MIN..MAX
     bool          show_trails;
     bool          screen_off_enabled;    // 화면 꺼짐 예약
@@ -59,16 +66,6 @@ esp_err_t settings_save(const app_settings_t *in);
 
 // 공항 코드 검사: 영문/숫자 3–4자. 소문자는 대문자로 바꿔 out 에 넣는다 (out 크기 >= 5).
 bool settings_normalize_airport(const char *in, char out[5]);
-
-// FR24 API 토큰. app_settings_t 와 따로 둔다 (길고, 설정 구조체는 자주 복사되므로).
-// 로그·웹 응답·화면에 평문으로 출력하지 않는다.
-#define SETTINGS_FR24_TOKEN_MAX     256     // NUL 포함
-esp_err_t settings_get_fr24_token(char *out, size_t size);   // 없으면 Kconfig 값 (보통 "")
-esp_err_t settings_set_fr24_token(const char *token);        // "" = 삭제
-// HTTP 헤더에 들어가므로 출력 가능한 ASCII(공백·제어문자 제외)만 허용한다.
-bool      settings_fr24_token_valid(const char *token);
-// 로그용 마스킹: 앞 4자리 + "***" (짧으면 "***")
-void      settings_mask_token(const char *token, char *out, size_t size);
 
 // 다른 컴포넌트의 고정 크기 구조체 캐시 (예: 마지막 공항 정보). 저장된 크기가 다르면 ESP_ERR_NOT_FOUND
 // (구조체가 바뀐 펌웨어로 업데이트한 경우 옛 캐시를 무시하기 위함). key 는 15자 이하.

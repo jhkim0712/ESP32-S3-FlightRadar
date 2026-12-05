@@ -89,12 +89,11 @@ void ui_api_status_text(char *out, size_t size, bool *is_error)
     app_state_get_api_status(&st);
     *is_error = true;
     switch (st.state) {
-    case FR24_STATE_NO_TOKEN:          strlcpy(out, TR("Set API key", "API 키 없음"), size); return;
-    case FR24_STATE_BAD_TOKEN:         strlcpy(out, TR("Check API key", "API 키 확인"), size); return;
-    case FR24_STATE_NO_CREDITS:        strlcpy(out, TR("Out of credits", "크레딧 소진"), size); return;
-    case FR24_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
-    case FR24_STATE_BAD_REQUEST:       snprintf(out, size, TR("API error %d", "API 오류 %d"), st.last_http); return;
-    case FR24_STATE_RATE_LIMITED:      snprintf(out, size, TR("Rate limited, %ds", "요청 한도 초과, %d초"), st.retry_in_s); return;
+    case FEED_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
+    case FEED_STATE_NO_AIRPORT_DB:     strlcpy(out, TR("No airport table", "공항 표 파일 없음"), size); return;
+    case FEED_STATE_BAD_REQUEST:       snprintf(out, size, TR("Data error %d", "데이터 요청 오류 %d"), st.last_http); return;
+    case FEED_STATE_RATE_LIMITED:      snprintf(out, size, TR("Rate limited, %ds", "요청 한도 초과, %d초"), st.retry_in_s); return;
+    case FEED_STATE_DENIED:            snprintf(out, size, TR("Access denied, %ds", "접근 거부, %d초"), st.retry_in_s); return;
     default: break;
     }
     *is_error = st.stale;
@@ -106,10 +105,10 @@ void ui_api_status_text(char *out, size_t size, bool *is_error)
         } else {
             snprintf(out, size, TR("%s%ldm ago", "%s갱신 %ld분 전"), st.stale ? TR("Stale, ", "오래됨, ") : "", ago / 60);
         }
-    } else if (st.state == FR24_STATE_SERVER_ERROR || st.state == FR24_STATE_NET_ERROR ||
-               st.state == FR24_STATE_PARSE_ERROR) {
+    } else if (st.state == FEED_STATE_SERVER_ERROR || st.state == FEED_STATE_NET_ERROR ||
+               st.state == FEED_STATE_PARSE_ERROR) {
         *is_error = true;
-        strlcpy(out, TR("API unreachable", "API 연결 실패"), size);
+        strlcpy(out, TR("Data unreachable", "데이터 연결 실패"), size);
     } else {
         out[0] = '\0';
     }

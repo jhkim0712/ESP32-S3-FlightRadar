@@ -10,6 +10,7 @@
 #include "net.h"
 #include "ota.h"
 #include "services.h"
+#include "tile_loader.h"
 #include "ui.h"
 #include "web_server.h"
 
@@ -60,20 +61,23 @@ extern "C" void app_main(void)
     board_config_t board_cfg = BOARD_CONFIG_DEFAULT();
     board_cfg.lcd_num_fbs = ui_board_num_fbs(settings.rotation);
     ESP_ERROR_CHECK(board_init(&board_cfg, &hw));
+
+    // 지도 타일(/sdcard/tiles)용. SD 카드가 없어도 부팅은 계속한다 (타일 대신 격자 표시).
+    // 지도 화면이 처음부터 저작권 문구(tiles/attribution.txt)를 쓰도록 UI 보다 먼저 시작한다.
+    bool sd = board_sdcard_mount() == ESP_OK;
+    if (!sd) {
+        ESP_LOGW(TAG, "SD card unavailable (map tiles disabled)");
+    }
+    ESP_ERROR_CHECK(tile_loader_start(sd ? BOARD_SD_MOUNT_POINT : NULL));
     ESP_ERROR_CHECK(ui_init(&hw, &settings));
 
     // Wi-Fi 는 SSID 가 비어 있어도 시작한다 (설정 페이지 스캔에 필요)
     ESP_ERROR_CHECK(wifi_mgr_start(settings.wifi_ssid, settings.wifi_pass));
     ESP_ERROR_CHECK(time_sync_start());
     ESP_ERROR_CHECK(ota_init());           // 업데이트 직후면 60초 뒤 롤백 취소
-    ESP_ERROR_CHECK(net_worker_start());   // FR24 조회 / 업데이트 확인
+    ESP_ERROR_CHECK(net_worker_start());   // 공항·항공기 조회 / 업데이트 확인
     if (web_server_start() != ESP_OK) {    // 브라우저 설정 페이지 (없어도 기기는 동작)
         ESP_LOGW(TAG, "web server unavailable");
-    }
-
-    // 지도 타일(/sdcard/tiles)용. SD 카드가 없어도 부팅은 계속한다 (타일 대신 격자 표시, 3단계)
-    if (board_sdcard_mount() != ESP_OK) {
-        ESP_LOGW(TAG, "SD card unavailable (map tiles disabled)");
     }
 
     log_heap("boot");

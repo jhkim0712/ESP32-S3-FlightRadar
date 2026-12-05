@@ -1,23 +1,20 @@
-# The parser source is compiled directly so the test does not pull in the
-# services component (net, ota, app_state, ...).
+# The pure-C sources under test are compiled directly so the test does not
+# pull in the services/map components (net, ota, app_state, tasks, ...).
 set(fixtures
-    ../fixtures/airport_essa_full.json
-    ../fixtures/airport_edge.json
-    ../fixtures/airport_no_coords.json
-    ../fixtures/positions_full.json
-    ../fixtures/positions_edge.json
-    ../fixtures/positions_empty.json
-    ../fixtures/positions_bad_data.json
-    ../fixtures/usage_24h.json
-    ../fixtures/error_401.json
-    ../fixtures/error_402.json
-    ../fixtures/error_404.json
-    ../fixtures/error_429.json
+    ../fixtures/adsb_point.json
+    ../fixtures/adsb_empty.json
+    ../fixtures/adsb_bad_ac.json
+    ../fixtures/adsb_error.json
+    ../fixtures/airports_sample.tsv
 )
 
 idf_component_register(
-    SRCS "test_main.c" "test_fr24_parse.c" "../../components/services/fr24_parse.c"
-    INCLUDE_DIRS "." "../../components/services/include" "../../components/app_core/include"
+    SRCS "test_main.c" "test_adsb_parse.c" "test_airport_geo.c"
+         "../../components/services/adsb_parse.c"
+         "../../components/services/airport_db.c"
+         "../../components/map/geo.c"
+    INCLUDE_DIRS "." "../../components/services/include" "../../components/map/include"
+                 "../../components/app_core/include"
     REQUIRES unity
     EMBED_TXTFILES ${fixtures}
 )

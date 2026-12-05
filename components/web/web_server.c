@@ -27,12 +27,7 @@
 #include "net.h"
 #include "sdkconfig.h"
 
-#define MAX_BODY_LEN        2048   // 설정 JSON (FR24 토큰 최대 255자 포함)
-#ifdef CONFIG_APP_FR24_USE_SANDBOX
-#define FR24_SANDBOX        true
-#else
-#define FR24_SANDBOX        false
-#endif
+#define MAX_BODY_LEN        2048   // 설정 JSON
 #define PIN_MAX_FAILS       5
 #define PIN_LOCK_US         (30 * 1000 * 1000LL)
 #define SCAN_TIMEOUT_MS     10000
@@ -204,44 +199,32 @@ static esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "heap_psram_kb", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     cJSON_AddBoolToObject(root, "restart_required", s.rotation != s_boot_rotation);
 
-    // FR24 API 상태 (토큰은 넣지 않는다)
+    // 항공기 데이터 소스 상태
     static const char *const STATES[] = {
-        [FR24_STATE_IDLE] = "idle", [FR24_STATE_OK] = "ok", [FR24_STATE_NO_TOKEN] = "no_token",
-        [FR24_STATE_BAD_TOKEN] = "bad_token", [FR24_STATE_NO_CREDITS] = "no_credits",
-        [FR24_STATE_RATE_LIMITED] = "rate_limited", [FR24_STATE_BAD_REQUEST] = "bad_request",
-        [FR24_STATE_AIRPORT_NOT_FOUND] = "airport_not_found", [FR24_STATE_SERVER_ERROR] = "server_error",
-        [FR24_STATE_NET_ERROR] = "net_error", [FR24_STATE_PARSE_ERROR] = "parse_error",
+        [FEED_STATE_IDLE] = "idle", [FEED_STATE_OK] = "ok", [FEED_STATE_RATE_LIMITED] = "rate_limited",
+        [FEED_STATE_DENIED] = "denied", [FEED_STATE_BAD_REQUEST] = "bad_request",
+        [FEED_STATE_SERVER_ERROR] = "server_error", [FEED_STATE_NET_ERROR] = "net_error",
+        [FEED_STATE_PARSE_ERROR] = "parse_error", [FEED_STATE_AIRPORT_NOT_FOUND] = "airport_not_found",
+        [FEED_STATE_NO_AIRPORT_DB] = "no_airport_db",
     };
     api_status_t st;
     app_state_get_api_status(&st);
-    cJSON *fr24 = cJSON_AddObjectToObject(root, "fr24");
-    cJSON_AddStringToObject(fr24, "airport", s.airport_code);
-    cJSON_AddBoolToObject(fr24, "sandbox", FR24_SANDBOX);
-    cJSON_AddStringToObject(fr24, "state", (unsigned)st.state < sizeof(STATES) / sizeof(STATES[0]) &&
+    cJSON *feed = cJSON_AddObjectToObject(root, "feed");
+    cJSON_AddStringToObject(feed, "airport", s.airport_code);
+    cJSON_AddStringToObject(feed, "source", s.data_source == DATA_SOURCE_ADSB_LOL ? "adsb.lol" : "adsb.fi");
+    cJSON_AddStringToObject(feed, "state", (unsigned)st.state < sizeof(STATES) / sizeof(STATES[0]) &&
                                            STATES[st.state] ? STATES[st.state] : "unknown");
-    cJSON_AddNumberToObject(fr24, "last_http", st.last_http);
-    cJSON_AddNumberToObject(fr24, "last_attempt_at", (double)st.last_attempt_at);
-    cJSON_AddNumberToObject(fr24, "last_ok_at", (double)st.last_ok_at);
-    cJSON_AddBoolToObject(fr24, "stale", st.stale);
-    cJSON_AddNumberToObject(fr24, "retry_in_s", st.retry_in_s);
-    cJSON_AddNumberToObject(fr24, "credits_24h", st.credits_24h);   // -1 = 아직 모름
-    cJSON_AddNumberToObject(fr24, "last_poll_credits", st.last_poll_credits);
+    cJSON_AddNumberToObject(feed, "last_http", st.last_http);
+    cJSON_AddNumberToObject(feed, "last_attempt_at", (double)st.last_attempt_at);
+    cJSON_AddNumberToObject(feed, "last_ok_at", (double)st.last_ok_at);
+    cJSON_AddBoolToObject(feed, "stale", st.stale);
+    cJSON_AddNumberToObject(feed, "retry_in_s", st.retry_in_s);
+    cJSON_AddNumberToObject(feed, "in_view", st.in_range);
+    cJSON_AddNumberToObject(feed, "radius_nm", st.radius_nm);
     const aircraft_snapshot_t *snap = app_state_aircraft_lock();
-    cJSON_AddNumberToObject(fr24, "aircraft", snap ? snap->count : 0);
+    cJSON_AddNumberToObject(feed, "aircraft", snap ? snap->count : 0);
     app_state_aircraft_unlock();
     return web_send_json(req, root);
-}
-
-// 토큰이 설정되어 있는지만 확인한다 (값은 응답에 넣지 않는다)
-static bool fr24_token_is_set(void)
-{
-    char *token = malloc(SETTINGS_FR24_TOKEN_MAX);
-    bool set = token && settings_get_fr24_token(token, SETTINGS_FR24_TOKEN_MAX) == ESP_OK && token[0];
-    if (token) {
-        memset(token, 0, SETTINGS_FR24_TOKEN_MAX);
-        free(token);
-    }
-    return set;
 }
 
 static esp_err_t get_settings(httpd_req_t *req)
@@ -259,10 +242,9 @@ static esp_err_t get_settings(httpd_req_t *req)
     cJSON_AddStringToObject(root, "language", s.language == APP_LANG_KO ? "ko" : "en");
     cJSON_AddNumberToObject(root, "rotation", s.rotation * 90);
     cJSON_AddStringToObject(root, "airport_code", s.airport_code);
-    cJSON_AddBoolToObject(root, "fr24_token_set", fr24_token_is_set());   // 토큰 값은 돌려주지 않는다
+    cJSON_AddStringToObject(root, "data_source", s.data_source == DATA_SOURCE_ADSB_LOL ? "adsb.lol" : "adsb.fi");
     cJSON_AddNumberToObject(root, "poll_interval_s", s.poll_interval_s);
     cJSON_AddNumberToObject(root, "max_aircraft", s.max_aircraft);
-    cJSON_AddNumberToObject(root, "daily_credit_budget", s.daily_credit_budget);
     cJSON_AddNumberToObject(root, "default_zoom", s.default_zoom);
     cJSON_AddBoolToObject(root, "show_trails", s.show_trails);
     cJSON_AddBoolToObject(root, "screen_off_enabled", s.screen_off_enabled);
@@ -335,17 +317,12 @@ static esp_err_t post_settings(httpd_req_t *req)
     const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "airport_code");
     if (item && !settings_normalize_airport(cJSON_GetStringValue(item), s.airport_code)) bad = "airport_code";
 
-    // 토큰: 보낸 경우만 바꾼다 ("" = 삭제). 값은 로그에 남기지 않는다.
-    char *token = NULL;
-    item = cJSON_GetObjectItemCaseSensitive(root, "fr24_token");
+    item = cJSON_GetObjectItemCaseSensitive(root, "data_source");
     if (item) {
         const char *v = cJSON_GetStringValue(item);
-        if (v && (v[0] == '\0' || settings_fr24_token_valid(v))) {
-            token = strdup(v);
-            if (!token) bad = "no memory";
-        } else {
-            bad = "fr24_token";
-        }
+        if (v && strcmp(v, "adsb.fi") == 0) s.data_source = DATA_SOURCE_ADSB_FI;
+        else if (v && strcmp(v, "adsb.lol") == 0) s.data_source = DATA_SOURCE_ADSB_LOL;
+        else bad = "data_source";
     }
 
     item = cJSON_GetObjectItemCaseSensitive(root, "language");
@@ -365,7 +342,6 @@ static esp_err_t post_settings(httpd_req_t *req)
     if (!take_int(root, "poll_interval_s", SETTINGS_POLL_MIN_S, SETTINGS_POLL_MAX_S, &s.poll_interval_s))
         bad = "poll_interval_s";
     if (!take_int(root, "max_aircraft", 1, SETTINGS_MAX_AIRCRAFT_MAX, &s.max_aircraft)) bad = "max_aircraft";
-    if (!take_int(root, "daily_credit_budget", 0, 100000000, &s.daily_credit_budget)) bad = "daily_credit_budget";
     if (!take_int(root, "default_zoom", SETTINGS_ZOOM_MIN, SETTINGS_ZOOM_MAX, &s.default_zoom)) bad = "default_zoom";
     if (!take_bool(root, "show_trails", &s.show_trails)) bad = "show_trails";
     if (!take_bool(root, "screen_off_enabled", &s.screen_off_enabled)) bad = "screen_off_enabled";
@@ -376,20 +352,9 @@ static esp_err_t post_settings(httpd_req_t *req)
     cJSON_Delete(root);
 
     if (bad) {
-        if (token) {
-            memset(token, 0, strlen(token));
-            free(token);
-        }
         return web_send_error(req, "400 Bad Request", bad);
     }
     esp_err_t save_err = settings_save(&s);
-    if (save_err == ESP_OK && token) {
-        save_err = settings_set_fr24_token(token);
-    }
-    if (token) {
-        memset(token, 0, strlen(token));
-        free(token);
-    }
     if (save_err != ESP_OK) {
         return web_send_error(req, "500 Internal Server Error", "save failed");
     }

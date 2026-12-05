@@ -15,7 +15,7 @@ static SemaphoreHandle_t s_lock;
 static wifi_scan_t       s_scan;
 static char              s_ip[16];
 static airport_t         s_airport;
-static api_status_t      s_api = { .credits_24h = -1 };
+static api_status_t      s_api;
 
 // 항공기 스냅샷 더블 버퍼 (PSRAM). s_front 는 UI 가 읽고, s_back 은 net_worker 가 채운다.
 static SemaphoreHandle_t    s_ac_lock;

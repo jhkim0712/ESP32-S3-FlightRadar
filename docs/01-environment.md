@@ -20,7 +20,7 @@ PSRAM 대역폭과 캐시 비활성화가 화면 흔들림의 주원인이며, �
    . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1
    cd D:\Projects\ESP32-S3-FlightRadar
    idf.py set-target esp32s3      # sdkconfig.defaults 적용
-   idf.py menuconfig              # "Flight Radar Configuration": Wi-Fi, 기본 공항, FR24 토큰(개발용), sandbox
+   idf.py menuconfig              # "Flight Radar Configuration": Wi-Fi, 기본 공항, 데이터 출처, 폴링 주기
    idf.py build
    idf.py -p COMx flash monitor   # 보드의 USB(UART) 포트
    ```
@@ -103,17 +103,17 @@ GPIO19/20 (USB 또는 CAN), GPIO43/44 (UART0 콘솔), GPIO15/16 (RS485). GPIO0/4
 
 ## 1.4 요구사항 검토 결과
 
-1. **Flightradar24 API.** 공식 API(`fr24api.flightradar24.com`)와 토큰만 사용합니다. 웹사이트의 비공식 피드는 쓰지 않습니다.
-   API 키를 만들려면 활성 구독이 필요하고, 요청은 크레딧으로 과금됩니다 (2026-12 사양 기준: 항공기 위치 full 은
-   반환된 항공기 1대당 8 크레딧, 빈 응답 1, 공항 full 1회 50. 요금제별 월 크레딧·분당 요청 수 한도가 있습니다).
-   그래서 화면에 보이는 영역만 요청하고(bounds), 폴링 사이에는 위치를 외삽해 요청 수를 줄이며, 공항 정보는 NVS 에 캐시합니다.
-   요금과 한도는 바뀔 수 있으므로 API 포털에서 확인합니다.
-2. **지도 타일.** OpenStreetMap 공식 타일 서버는 대량 사전 다운로드를 허용하지 않으므로, 사전 다운로드를 허용하는
+1. **항공기 데이터.** Flightradar24 공식 API 는 유료 구독이 필요하고 피더용 무료 API 가 없어 쓰지 않습니다.
+   대신 키 없이 쓰는 공개 ADS-B 집계 API(기본 adsb.fi open data, 대체 adsb.lol)를 씁니다. adsb.fi 는 개인·비상업 용도,
+   1초에 1회 이하, 출처 표기가 조건이므로 폴링은 5초 이상, 지도 화면에 출처를 항상 표시합니다. 노선(출발/도착 공항)은 제공되지 않습니다.
+   웹사이트 내부의 비공개 피드는 쓰지 않습니다.
+2. **공항 정보.** OurAirports(퍼블릭 도메인)에서 만든 공항·활주로 표를 LittleFS 에 넣어, 공항 조회에 네트워크가 필요 없습니다.
+3. **지도 타일.** OpenStreetMap 공식 타일 서버는 대량 사전 다운로드를 허용하지 않으므로, 사전 다운로드를 허용하는
    제공자의 타일을 PC 에서 받아 SD 카드에 넣습니다. 지도 화면에는 저작권 표기를 항상 표시합니다.
-3. **핀치 줌.** GT911 멀티터치가 필요해 1차 구현은 [+]/[-] 버튼, 더블 탭, 드래그만 지원합니다.
-4. **한글 표시.** Montserrat 에는 한글이 없어 Tiny TTF + Noto Sans KR 서브셋을 씁니다. 폰트를 못 읽으면 영어로 표시합니다.
-5. **백라이트 밝기 조절 불가.** CH422G 로 ON/OFF 만 할 수 있습니다 (화면 꺼짐 예약만 가능).
-6. **GitHub API 제한.** 비인증 요청은 IP 당 시간당 60회입니다. 6시간 주기 확인이면 충분하며 public 저장소 Release 를 전제로 합니다.
+4. **핀치 줌.** GT911 멀티터치가 필요해 1차 구현은 [+]/[-] 버튼, 더블 탭, 드래그만 지원합니다.
+5. **한글 표시.** Montserrat 에는 한글이 없어 Tiny TTF + Noto Sans KR 서브셋을 씁니다. 폰트를 못 읽으면 영어로 표시합니다.
+6. **백라이트 밝기 조절 불가.** CH422G 로 ON/OFF 만 할 수 있습니다 (화면 꺼짐 예약만 가능).
+7. **GitHub API 제한.** 비인증 요청은 IP 당 시간당 60회입니다. 6시간 주기 확인이면 충분하며 public 저장소 Release 를 전제로 합니다.
 
 ## 1.5 핵심 sdkconfig (`sdkconfig.defaults`)
 | 설정 | 이유 |

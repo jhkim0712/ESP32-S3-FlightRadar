@@ -1,8 +1,8 @@
 // 설정 페이지 (상태 표시줄의 톱니바퀴 버튼)
 //   Wi-Fi SSID(직접 입력 또는 [Scan] 목록에서 선택)/비밀번호, 연결 상태,
-//   Flightradar24(공항 코드, API 토큰, 갱신 주기), 언어/화면 회전, 웹 설정 주소/PIN, 기기 정보
+//   항공기 데이터(공항 코드, 데이터 출처, 갱신 주기), 언어/화면 회전, 웹 설정 주소/PIN, 기기 정보
 // [Save] → NVS 저장 + APP_EVT_SETTINGS_CHANGED (Wi-Fi 는 새 설정으로 재연결).
-// 회전이 바뀌었으면 재부팅을 묻는다. 나머지 항목(1회 최대 항공기 수, 크레딧 예산 등)은 웹 설정 페이지에서 바꾼다.
+// 회전이 바뀌었으면 재부팅을 묻는다. 나머지 항목(최대 표시 항공기 수, 기본 줌 등)은 웹 설정 페이지에서 바꾼다.
 
 #include "ui.h"
 #include "ui_internal.h"
@@ -24,7 +24,7 @@ typedef struct {
     lv_obj_t *pass;
     lv_obj_t *wifi_status;
     lv_obj_t *airport;
-    lv_obj_t *token;
+    lv_obj_t *source;
     lv_obj_t *poll;
     lv_obj_t *rotation;
     lv_obj_t *language;
@@ -35,6 +35,7 @@ typedef struct {
 static const int  k_polls[] = { 5, 10, 15, 30, 60, 120 };
 static const char k_poll_opts_en[] = "5 s\n10 s\n15 s\n30 s\n1 min\n2 min";
 static const char k_poll_opts_ko[] = "5초\n10초\n15초\n30초\n1분\n2분";
+static const char k_source_opts[] = "adsb.fi\nadsb.lol";   // data_source_t 순서
 static const char k_language_opts[] = "English\n한국어";   // app_lang_t 순서
 static const char k_rotation_opts[] = "0\xC2\xB0\n90\xC2\xB0\n180\xC2\xB0\n270\xC2\xB0";
 
@@ -326,25 +327,17 @@ static void on_save(lv_event_t *e)
         set_status_error(v, TR("Airport code: 3 (IATA) or 4 (ICAO) letters", "공항 코드: 영문 3자(IATA) 또는 4자(ICAO)"));
         return;
     }
-    const char *token = lv_textarea_get_text(v->token);   // 비어 있으면 기존 토큰 유지
-    if (token[0] && !settings_fr24_token_valid(token)) {
-        set_status_error(v, TR("Invalid API token", "API 토큰 형식이 올바르지 않습니다"));
-        return;
-    }
     strlcpy(s.wifi_ssid, lv_textarea_get_text(v->ssid), sizeof(s.wifi_ssid));
     strlcpy(s.wifi_pass, lv_textarea_get_text(v->pass), sizeof(s.wifi_pass));
     s.poll_interval_s = k_polls[lv_dropdown_get_selected(v->poll)];
+    s.data_source = (data_source_t)lv_dropdown_get_selected(v->source);
     s.rotation = (ui_rotation_t)lv_dropdown_get_selected(v->rotation);
     s.language = (app_lang_t)lv_dropdown_get_selected(v->language);
 
     lv_obj_set_style_text_color(v->status, UI_COLOR_DIM, 0);
-    if (settings_save(&s) != ESP_OK || (token[0] && settings_set_fr24_token(token) != ESP_OK)) {
+    if (settings_save(&s) != ESP_OK) {
         set_status_error(v, TR("Save failed", "저장 실패"));
         return;
-    }
-    if (token[0]) {
-        lv_textarea_set_text(v->token, "");
-        lv_textarea_set_placeholder_text(v->token, TR("Set (enter a new token to replace)", "설정됨 (바꾸려면 새 토큰 입력)"));
     }
     lv_label_set_text(v->status, TR(LV_SYMBOL_OK "  Saved", LV_SYMBOL_OK "  저장됨"));
     ui_settings_applied(&s);
@@ -384,12 +377,6 @@ void ui_settings_open(void)
     }
     app_settings_t s;
     settings_load(&s);
-    char *token = lv_malloc(SETTINGS_FR24_TOKEN_MAX);   // 설정 여부만 확인하고 바로 지운다
-    bool token_set = token && settings_get_fr24_token(token, SETTINGS_FR24_TOKEN_MAX) == ESP_OK && token[0];
-    if (token) {
-        memset(token, 0, SETTINGS_FR24_TOKEN_MAX);
-        lv_free(token);
-    }
 
     settings_view_t *v = lv_malloc_zeroed(sizeof(settings_view_t));
     lv_obj_t *scr = ui_screen_create();
@@ -446,18 +433,16 @@ void ui_settings_open(void)
     v->wifi_status = hint(card, "");
     lv_subject_add_observer_obj(&ui_subj_wifi, wifi_status_cb, v->wifi_status, NULL);
 
-    card = section(body, LV_SYMBOL_GPS, "Flightradar24");
+    card = section(body, LV_SYMBOL_GPS, TR("Aircraft data", "항공기 데이터"));
     v->airport = text_field(row(card, TR("Airport", "공항")), v, s.airport_code, sizeof(s.airport_code) - 1, false);
     lv_textarea_set_accepted_chars(v->airport, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
-    v->token = text_field(row(card, TR("API token", "API 토큰")), v, "", SETTINGS_FR24_TOKEN_MAX - 1, true);
-    lv_textarea_set_placeholder_text(v->token, token_set ? TR("Set (enter a new token to replace)", "설정됨 (바꾸려면 새 토큰 입력)")
-                                                         : TR("Not set", "없음"));
+    v->source = dropdown(row(card, TR("Source", "데이터 출처")), k_source_opts, s.data_source);
     v->poll = dropdown(row(card, TR("Refresh", "갱신 주기")), TR(k_poll_opts_en, k_poll_opts_ko),
                        poll_index(s.poll_interval_s));
-    hint(card, TR("Airport: IATA (ICN) or ICAO (RKSI). The API token comes from the FR24 API portal; it is easier "
-                  "to paste it in the web settings page, where you can also remove it and set the credit budget.",
-                  "공항: IATA(ICN) 또는 ICAO(RKSI) 코드. API 토큰은 FR24 API 포털에서 발급합니다. 웹 설정 페이지에서 "
-                  "붙여 넣는 것이 편하며, 토큰 삭제와 크레딧 예산도 웹에서 설정합니다."));
+    hint(card, TR("Airport: IATA (ICN) or ICAO (RKSI). Aircraft come from free community ADS-B networks "
+                  "(adsb.fi open data: personal, non-commercial use). No API key is needed.",
+                  "공항: IATA(ICN) 또는 ICAO(RKSI) 코드. 항공기 위치는 무료 공개 ADS-B 네트워크에서 받습니다 "
+                  "(adsb.fi 공개 데이터: 개인·비상업 용도). API 키는 필요 없습니다."));
 
     card = section(body, LV_SYMBOL_IMAGE, TR("Display", "화면"));
     v->language = dropdown(row(card, TR("Language", "언어")), k_language_opts, s.language);

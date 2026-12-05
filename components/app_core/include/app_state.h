@@ -24,7 +24,7 @@ typedef enum {
     APP_EVT_WIFI_SCAN_DONE,      // app_state_get_wifi_scan()
     APP_EVT_TIME_SYNCED,
     APP_EVT_AIRPORT_UPDATED,     // app_state_get_airport()
-    APP_EVT_AIRPORT_ERROR,       // data: int HTTP 상태 (0 = 통신 오류)
+    APP_EVT_AIRPORT_ERROR,       // data: int airport_db_result_t (1 = 표에 없음, 2 = 공항 표 파일 없음)
     APP_EVT_AIRCRAFT_UPDATED,    // 항공기 스냅샷 교체됨 → app_state_aircraft_lock()
     APP_EVT_API_STATUS,          // app_state_get_api_status()
     APP_EVT_TILE_READY,          // data: 타일 z/x/y (3단계)
@@ -86,7 +86,7 @@ void                       app_state_aircraft_publish(void);   // APP_EVT_AIRCRA
 const aircraft_snapshot_t *app_state_aircraft_lock(void);
 void                       app_state_aircraft_unlock(void);
 
-// ---- FR24 API 상태 ----
+// ---- 항공기 데이터 소스 상태 ----
 void app_state_set_api_status(const api_status_t *s);    // APP_EVT_API_STATUS 발행
 void app_state_get_api_status(api_status_t *out);
 

@@ -1,4 +1,4 @@
-// 네트워크 서비스: Flightradar24 API 조회(2단계)와 GitHub OTA 확인/설치를 net_worker 태스크 하나에서
+// 네트워크 서비스: 공항 표 조회, 공개 ADS-B API 항공기 조회, GitHub OTA 확인/설치를 net_worker 태스크 하나에서
 // 직렬로 처리해 동시 TLS 세션 수를 1개로 제한한다. 결과는 app_state + APP_EVENT 로만 알린다 (UI 를 모름).
 #pragma once
 

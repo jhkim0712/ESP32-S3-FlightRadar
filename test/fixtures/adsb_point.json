@@ -1,0 +1,20 @@
+{"ac":[
+{"hex":"789271","type":"adsb_icao","flight":"HKE615  ","r":"B-KKA","t":"A21N","desc":"AIRBUS A-321neo","alt_baro":16750,"alt_geom":17100,"gs":387.4,"ias":292,"track":156.41,"true_heading":159.71,"baro_rate":2624,"geom_rate":2592,"squawk":"7133","emergency":"none","category":"A3","lat":37.290949,"lon":126.315308,"nic":8,"seen_pos":0.000,"version":2,"mlat":[],"tisb":[],"messages":5597,"seen":0.0,"rssi":-6.3,"dst":11.983,"dir":212.6},
+{"hex":"71d426","type":"adsb_icao_nt","r":"TWR","t":"TWR","alt_baro":"ground","lat":37.466526,"lon":126.361897,"nic":11,"seen_pos":17.435,"mlat":[],"tisb":[],"messages":13708,"seen":17.4,"rssi":-8.7,"dst":4.208,"dir":275.4},
+{"hex":"71be12","type":"adsb_icao","flight":"KAL017  ","r":"HL7782","t":"B77W","alt_baro":"ground","gs":12.1,"true_heading":152.0,"squawk":"2000","category":"A5","lat":37.4601,"lon":126.4402,"seen_pos":2.4,"seen":1.0},
+{"hex":"~2a0b11","type":"tisb_other","alt_baro":3500,"gs":140,"track":-10,"lat":37.52,"lon":126.60,"seen_pos":5.6},
+{"hex":"71c0aa","type":"mlat","flight":"AAR712  ","t":"A359","alt_geom":24000,"gs":455,"track":359.6,"geom_rate":-1088,"squawk":"7700","emergency":"general","category":"A5","lat":37.9,"lon":126.9,"seen_pos":1.2},
+{"hex":"71c0ab","type":"adsb_icao","lon":126.9,"alt_baro":1000},
+{"type":"adsb_icao","lat":37.7,"lon":127.2},
+{"hex":"zz1234","lat":37.7,"lon":127.2},
+{"hex":"71c0ac","type":"adsb_icao","lat":91.0,"lon":127.2},
+"not an object",
+{"hex":"71c0ad","type":"adsb_icao","category":"C1","lat":37.465,"lon":126.44,"alt_baro":"ground"},
+{"hex":"71c0ae","type":"adsb_icao","flight":"N12345VERYLONGCALLSIGN","r":"N12345","t":"C172","alt_baro":250000,"gs":-5,"baro_rate":-99999,"lat":37.0,"lon":126.0,"seen_pos":1e9}
+]
+,"msg": "No error"
+,"now": 1796492406001
+,"total": 12
+,"ctime": 1796492406001
+,"ptime": 0
+}
