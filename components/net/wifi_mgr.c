@@ -216,7 +216,7 @@ esp_err_t wifi_mgr_start(const char *ssid, const char *pass)
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif init");
     s_netif = esp_netif_create_default_wifi_sta();
     ESP_RETURN_ON_FALSE(s_netif, ESP_FAIL, TAG, "default sta");
-    esp_netif_set_hostname(s_netif, "smart-display");
+    esp_netif_set_hostname(s_netif, "flight-radar");   // web_server.h WEB_HOSTNAME 과 같게
 
     const wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init_cfg), TAG, "wifi init");

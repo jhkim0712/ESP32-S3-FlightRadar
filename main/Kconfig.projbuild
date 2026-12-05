@@ -1,5 +1,5 @@
 # NOTE: keep ASCII-only (kconfgen uses the system locale on Windows).
-menu "Smart Display Configuration"
+menu "Flight Radar Configuration"
 
     menu "Wi-Fi"
         config APP_WIFI_SSID
@@ -28,92 +28,38 @@ menu "Smart Display Configuration"
                 Korea Standard Time (UTC+9). POSIX TZ uses the inverted sign, hence KST-9.
     endmenu
 
-    menu "Weather (Open-Meteo)"
-        config APP_WEATHER_LAT
-            string "Latitude"
-            default "37.5665"
-        config APP_WEATHER_LON
-            string "Longitude"
-            default "126.9780"
-        config APP_WEATHER_CITY
-            string "City label"
-            default "Seoul"
+    menu "Flightradar24 API"
+        config APP_DEFAULT_AIRPORT
+            string "Default airport (IATA or ICAO)"
+            default "RKSI"
             help
-                Shown in the weather card when Open-Meteo is used.
-        config APP_OWM_API_KEY
-            string "OpenWeatherMap API key (empty = Open-Meteo)"
+                3 letter IATA (ICN) or 4 letter ICAO (RKSI) code. Used until an
+                airport is chosen on the device or the web settings page.
+
+        config APP_FR24_TOKEN
+            string "API token (development only)"
             default ""
             help
-                Default only - it can be changed in the device settings page or
-                the web settings page. Get a free key at openweathermap.org.
-        config APP_OWM_CITY
-            string "OpenWeatherMap city (ID or name)"
-            default ""
-            help
-                City ID (e.g. 1835848 = Seoul) or "name,country" (e.g. Seoul,KR).
-                Empty: use the latitude/longitude above.
-        config APP_WEATHER_REFRESH_MIN
-            int "Refresh interval (minutes)"
-            range 5 180
-            default 15
-    endmenu
+                Development default only. The token saved in NVS (device or web
+                settings page) takes precedence. Never commit sdkconfig: it
+                would contain this token.
 
-    menu "Stocks"
-        choice APP_STOCK_PROVIDER
-            prompt "Quote provider"
-            default APP_STOCK_PROVIDER_YAHOO
-            config APP_STOCK_PROVIDER_YAHOO
-                bool "Yahoo Finance (unofficial v8 chart API, no key)"
-            config APP_STOCK_PROVIDER_ALPHAVANTAGE
-                bool "Alpha Vantage (free tier: 25 req/day)"
-        endchoice
-
-        config APP_STOCK_API_KEY
-            string "API key (Alpha Vantage)"
-            depends on APP_STOCK_PROVIDER_ALPHAVANTAGE
-            default ""
-
-        config APP_STOCK_SYMBOLS
-            string "Symbols (comma separated)"
-            default "AAPL,NVDA,^KS11,005930.KS"
-            help
-                Yahoo symbols. ^KS11 = KOSPI, ^KQ11 = KOSDAQ, 005930.KS = Samsung Electronics.
-
-        config APP_STOCK_REFRESH_SEC
-            int "Refresh interval (seconds)"
-            range 30 3600
-            default 60
-    endmenu
-
-    menu "Music remote (BLE)"
-        config APP_BLE_MEDIA
-            bool "Enable BLE music remote (iOS AMS / Android media keys)"
-            depends on BT_NIMBLE_ENABLED
+        config APP_FR24_USE_SANDBOX
+            bool "Use the sandbox environment"
             default n
             help
-                Disabled by default because Bluetooth needs a lot of internal RAM
-                next to the RGB LCD bounce buffers, Wi-Fi and TLS.
-                To enable: set CONFIG_BT_ENABLED=y, CONFIG_BT_NIMBLE_ENABLED=y and
-                the NimBLE options listed (commented) in sdkconfig.defaults, then
-                enable this option. When disabled, the music card/page, the
-                Bluetooth settings section and the status bar BT icon are hidden.
-    endmenu
+                Send requests to the FR24 API sandbox (no credits used, fixed
+                test data). Use a sandbox token from the API portal.
 
-    menu "Photo Frame"
-        config APP_PHOTO_DIR
-            string "Photo directory on SD card"
-            default "/sdcard/photos"
-        config APP_PHOTO_INTERVAL_SEC
-            int "Slideshow interval (seconds)"
-            range 3 3600
-            default 10
-        config APP_FEED_SYNC_MIN
-            int "Photo feed (RSS) sync interval (minutes)"
-            range 10 1440
-            default 60
-            help
-                Feeds are added in the web settings page (Photos tab). Images are
-                mirrored to <photo dir>/feeds/<feed hash>/ on the SD card.
+        config APP_FR24_POLL_SEC
+            int "Default polling interval (seconds)"
+            range 5 120
+            default 15
+
+        config APP_FR24_LIMIT
+            int "Default maximum aircraft per request"
+            range 1 150
+            default 100
     endmenu
 
     menu "OTA (GitHub Releases)"
@@ -122,10 +68,10 @@ menu "Smart Display Configuration"
             default "jhkim0712"
         config APP_OTA_GITHUB_REPO
             string "GitHub repository"
-            default "ESP32-S3-Touch-LCD-7"
+            default "ESP32-S3-FlightRadar"
         config APP_OTA_ASSET_NAME
             string "Release asset file name"
-            default "smart_display.bin"
+            default "flight_radar.bin"
         config APP_OTA_CHECK_INTERVAL_H
             int "Check interval (hours)"
             range 1 168

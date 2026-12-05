@@ -1,8 +1,8 @@
 // 설정 페이지 (상태 표시줄의 톱니바퀴 버튼)
-//   Wi-Fi SSID(직접 입력 또는 [Scan] 목록에서 선택)/비밀번호, 연결 상태, BLE 페어링 상태/해제,
-//   화면 회전, 사진 전환 간격, 날씨(OpenWeatherMap 키/도시), 주식 종목, 웹 설정 주소/PIN, 기기 정보
+//   Wi-Fi SSID(직접 입력 또는 [Scan] 목록에서 선택)/비밀번호, 연결 상태,
+//   Flightradar24(공항 코드, API 토큰, 갱신 주기), 언어/화면 회전, 웹 설정 주소/PIN, 기기 정보
 // [Save] → NVS 저장 + APP_EVT_SETTINGS_CHANGED (Wi-Fi 는 새 설정으로 재연결).
-// 회전이 바뀌었으면 재부팅을 묻는다.
+// 회전이 바뀌었으면 재부팅을 묻는다. 나머지 항목(1회 최대 항공기 수, 크레딧 예산 등)은 웹 설정 페이지에서 바꾼다.
 
 #include "ui.h"
 #include "ui_internal.h"
@@ -15,28 +15,26 @@
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
-#include "media_ble.h"
 #include "sdkconfig.h"
 
-#define WEB_HOSTNAME    "smart-display"   // wifi_mgr 의 호스트 이름, mDNS 이름
+#define WEB_HOSTNAME    "flight-radar"   // wifi_mgr 의 호스트 이름, mDNS 이름
 
 typedef struct {
     lv_obj_t *ssid;
     lv_obj_t *pass;
     lv_obj_t *wifi_status;
+    lv_obj_t *airport;
+    lv_obj_t *token;
+    lv_obj_t *poll;
     lv_obj_t *rotation;
-    lv_obj_t *photo;
-    lv_obj_t *symbols;
-    lv_obj_t *owm_key;
-    lv_obj_t *owm_city;
     lv_obj_t *language;
     lv_obj_t *kb;
     lv_obj_t *status;
 } settings_view_t;
 
-static const int  k_intervals[] = { 5, 10, 30, 60, 300 };
-static const char k_interval_opts_en[] = "5 s\n10 s\n30 s\n1 min\n5 min";
-static const char k_interval_opts_ko[] = "5초\n10초\n30초\n1분\n5분";
+static const int  k_polls[] = { 5, 10, 15, 30, 60, 120 };
+static const char k_poll_opts_en[] = "5 s\n10 s\n15 s\n30 s\n1 min\n2 min";
+static const char k_poll_opts_ko[] = "5초\n10초\n15초\n30초\n1분\n2분";
 static const char k_language_opts[] = "English\n한국어";   // app_lang_t 순서
 static const char k_rotation_opts[] = "0\xC2\xB0\n90\xC2\xB0\n180\xC2\xB0\n270\xC2\xB0";
 
@@ -47,11 +45,11 @@ bool ui_settings_is_open(void)
     return s_screen != NULL;
 }
 
-static int interval_index(int seconds)
+static int poll_index(int seconds)
 {
     int best = 0;
-    for (int i = 0; i < (int)(sizeof(k_intervals) / sizeof(k_intervals[0])); i++) {
-        if (abs(k_intervals[i] - seconds) < abs(k_intervals[best] - seconds)) {
+    for (int i = 0; i < (int)(sizeof(k_polls) / sizeof(k_polls[0])); i++) {
+        if (abs(k_polls[i] - seconds) < abs(k_polls[best] - seconds)) {
             best = i;
         }
     }
@@ -293,34 +291,6 @@ static void web_address_cb(lv_observer_t *o, lv_subject_t *subj)
     }
 }
 
-static void __attribute__((unused)) ble_status_cb(lv_observer_t *o, lv_subject_t *subj)
-{
-    lv_obj_t *label = lv_observer_get_target_obj(o);
-    switch (lv_subject_get_int(subj)) {
-    case BLE_STATE_BONDED:
-    case BLE_STATE_CONNECTED:
-        lv_label_set_text(label, TR(LV_SYMBOL_OK "  Phone connected", LV_SYMBOL_OK "  휴대폰 연결됨"));
-        lv_obj_set_style_text_color(label, UI_COLOR_ACCENT, 0);
-        break;
-    case BLE_STATE_ADVERTISING:
-        lv_label_set_text(label, TR("Waiting for a phone - pair \"Smart Display\" in the phone's Bluetooth settings",
-                                    "휴대폰 대기 중 - 휴대폰 블루투스 설정에서 \"Smart Display\"를 연결하세요"));
-        lv_obj_set_style_text_color(label, UI_COLOR_WARM, 0);
-        break;
-    default:
-        lv_label_set_text(label, TR("Bluetooth off", "블루투스 꺼짐"));
-        lv_obj_set_style_text_color(label, UI_COLOR_DIM, 0);
-        break;
-    }
-}
-
-static void __attribute__((unused)) on_unpair(lv_event_t *e)
-{
-    app_event_post(APP_EVT_REQ_BLE_UNPAIR, NULL, 0);
-    settings_view_t *v = lv_event_get_user_data(e);
-    lv_label_set_text(v->status, TR(LV_SYMBOL_OK "  Pairing removed", LV_SYMBOL_OK "  페어링 삭제됨"));
-}
-
 // ---- 동작 ----
 
 static void on_back(lv_event_t *e)
@@ -339,30 +309,49 @@ static void on_close_msgbox(lv_event_t *e)
     lv_msgbox_close(lv_event_get_user_data(e));
 }
 
+
+static void set_status_error(settings_view_t *v, const char *text)
+{
+    lv_label_set_text_fmt(v->status, LV_SYMBOL_WARNING "  %s", text);
+    lv_obj_set_style_text_color(v->status, UI_COLOR_ALERT, 0);
+}
+
 static void on_save(lv_event_t *e)
 {
     settings_view_t *v = lv_event_get_user_data(e);
     app_settings_t s;
-    settings_load(&s);   // ui_mode 등 이 페이지에 없는 값 유지
+    settings_load(&s);   // 이 페이지에 없는 값 유지
 
-    strlcpy(s.wifi_ssid, lv_textarea_get_text(v->ssid), sizeof(s.wifi_ssid));
-    strlcpy(s.wifi_pass, lv_textarea_get_text(v->pass), sizeof(s.wifi_pass));
-    strlcpy(s.stock_symbols, lv_textarea_get_text(v->symbols), sizeof(s.stock_symbols));
-    strlcpy(s.owm_api_key, lv_textarea_get_text(v->owm_key), sizeof(s.owm_api_key));
-    strlcpy(s.weather_city, lv_textarea_get_text(v->owm_city), sizeof(s.weather_city));
-    s.rotation = (ui_rotation_t)lv_dropdown_get_selected(v->rotation);
-    s.photo_interval_s = k_intervals[lv_dropdown_get_selected(v->photo)];
-    s.language = (app_lang_t)lv_dropdown_get_selected(v->language);
-
-    if (settings_save(&s) != ESP_OK) {
-        lv_label_set_text(v->status, TR(LV_SYMBOL_WARNING "  Save failed", LV_SYMBOL_WARNING "  저장 실패"));
+    if (!settings_normalize_airport(lv_textarea_get_text(v->airport), s.airport_code)) {
+        set_status_error(v, TR("Airport code: 3 (IATA) or 4 (ICAO) letters", "공항 코드: 영문 3자(IATA) 또는 4자(ICAO)"));
         return;
     }
+    const char *token = lv_textarea_get_text(v->token);   // 비어 있으면 기존 토큰 유지
+    if (token[0] && !settings_fr24_token_valid(token)) {
+        set_status_error(v, TR("Invalid API token", "API 토큰 형식이 올바르지 않습니다"));
+        return;
+    }
+    strlcpy(s.wifi_ssid, lv_textarea_get_text(v->ssid), sizeof(s.wifi_ssid));
+    strlcpy(s.wifi_pass, lv_textarea_get_text(v->pass), sizeof(s.wifi_pass));
+    s.poll_interval_s = k_polls[lv_dropdown_get_selected(v->poll)];
+    s.rotation = (ui_rotation_t)lv_dropdown_get_selected(v->rotation);
+    s.language = (app_lang_t)lv_dropdown_get_selected(v->language);
+
+    lv_obj_set_style_text_color(v->status, UI_COLOR_DIM, 0);
+    if (settings_save(&s) != ESP_OK || (token[0] && settings_set_fr24_token(token) != ESP_OK)) {
+        set_status_error(v, TR("Save failed", "저장 실패"));
+        return;
+    }
+    if (token[0]) {
+        lv_textarea_set_text(v->token, "");
+        lv_textarea_set_placeholder_text(v->token, TR("Set (enter a new token to replace)", "설정됨 (바꾸려면 새 토큰 입력)"));
+    }
     lv_label_set_text(v->status, TR(LV_SYMBOL_OK "  Saved", LV_SYMBOL_OK "  저장됨"));
+    ui_settings_applied(&s);
     app_event_post(APP_EVT_SETTINGS_CHANGED, NULL, 0);
 
     if (s.language != ui_lang()) {
-        // 언어는 바로 적용: 홈 화면을 새 언어로 다시 만들어 돌아간다 (설정 화면은 닫힘)
+        // 언어는 바로 적용: 레이더 화면을 새 언어로 다시 만들어 돌아간다 (설정 화면은 닫힘)
         ui_set_language(s.language);
         if (s.rotation == ui_active_rotation()) {
             return;
@@ -387,6 +376,7 @@ static void on_screen_deleted(lv_event_t *e)
     }
 }
 
+
 void ui_settings_open(void)
 {
     if (s_screen) {
@@ -394,6 +384,12 @@ void ui_settings_open(void)
     }
     app_settings_t s;
     settings_load(&s);
+    char *token = lv_malloc(SETTINGS_FR24_TOKEN_MAX);   // 설정 여부만 확인하고 바로 지운다
+    bool token_set = token && settings_get_fr24_token(token, SETTINGS_FR24_TOKEN_MAX) == ESP_OK && token[0];
+    if (token) {
+        memset(token, 0, SETTINGS_FR24_TOKEN_MAX);
+        lv_free(token);
+    }
 
     settings_view_t *v = lv_malloc_zeroed(sizeof(settings_view_t));
     lv_obj_t *scr = ui_screen_create();
@@ -422,6 +418,7 @@ void ui_settings_open(void)
     v->status = ui_label(head, UI_FONT_S, UI_COLOR_DIM, "");
     lv_obj_set_flex_grow(v->status, 1);
     lv_obj_set_style_text_align(v->status, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_label_set_long_mode(v->status, LV_LABEL_LONG_MODE_DOTS);
 
     lv_obj_t *save = lv_button_create(head);
     lv_obj_add_event_cb(save, on_save, LV_EVENT_CLICKED, v);
@@ -449,42 +446,24 @@ void ui_settings_open(void)
     v->wifi_status = hint(card, "");
     lv_subject_add_observer_obj(&ui_subj_wifi, wifi_status_cb, v->wifi_status, NULL);
 
-#if CONFIG_APP_BLE_MEDIA
-    card = section(body, LV_SYMBOL_BLUETOOTH, TR("Bluetooth (music remote)", "블루투스 (음악 리모컨)"));
-    lv_obj_t *ble_status = hint(card, "");
-    lv_subject_add_observer_obj(&ui_subj_ble, ble_status_cb, ble_status, NULL);
-    lv_obj_t *unpair = lv_button_create(card);
-    lv_obj_set_style_bg_color(unpair, UI_COLOR_CARD_ALT, 0);
-    lv_obj_add_event_cb(unpair, on_unpair, LV_EVENT_CLICKED, v);
-    lv_obj_center(ui_label(unpair, UI_FONT_M, UI_COLOR_TEXT,
-                           TR(LV_SYMBOL_CLOSE "  Forget paired phones", LV_SYMBOL_CLOSE "  페어링한 휴대폰 삭제")));
-    hint(card, TR("iPhone: track info + control (AMS). Android: play/pause/next/previous/volume keys only.",
-                  "아이폰: 곡 정보 + 제어 (AMS). 안드로이드: 재생/일시정지/이전/다음/볼륨 키만 가능."));
-
-#endif
+    card = section(body, LV_SYMBOL_GPS, "Flightradar24");
+    v->airport = text_field(row(card, TR("Airport", "공항")), v, s.airport_code, sizeof(s.airport_code) - 1, false);
+    lv_textarea_set_accepted_chars(v->airport, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
+    v->token = text_field(row(card, TR("API token", "API 토큰")), v, "", SETTINGS_FR24_TOKEN_MAX - 1, true);
+    lv_textarea_set_placeholder_text(v->token, token_set ? TR("Set (enter a new token to replace)", "설정됨 (바꾸려면 새 토큰 입력)")
+                                                         : TR("Not set", "없음"));
+    v->poll = dropdown(row(card, TR("Refresh", "갱신 주기")), TR(k_poll_opts_en, k_poll_opts_ko),
+                       poll_index(s.poll_interval_s));
+    hint(card, TR("Airport: IATA (ICN) or ICAO (RKSI). The API token comes from the FR24 API portal; it is easier "
+                  "to paste it in the web settings page, where you can also remove it and set the credit budget.",
+                  "공항: IATA(ICN) 또는 ICAO(RKSI) 코드. API 토큰은 FR24 API 포털에서 발급합니다. 웹 설정 페이지에서 "
+                  "붙여 넣는 것이 편하며, 토큰 삭제와 크레딧 예산도 웹에서 설정합니다."));
 
     card = section(body, LV_SYMBOL_IMAGE, TR("Display", "화면"));
     v->language = dropdown(row(card, TR("Language", "언어")), k_language_opts, s.language);
     v->rotation = dropdown(row(card, TR("Rotation", "회전")), k_rotation_opts, s.rotation);
     hint(card, TR("Rotation is applied after a restart. 90/180/270 use software rotation.",
                   "회전은 다시 시작한 뒤 적용됩니다. 90/180/270도는 소프트웨어로 회전합니다."));
-
-    card = section(body, LV_SYMBOL_IMAGE, TR("Photo frame", "전자앨범"));
-    v->photo = dropdown(row(card, TR("Interval", "전환 간격")), TR(k_interval_opts_en, k_interval_opts_ko),
-                        interval_index(s.photo_interval_s));
-
-    card = section(body, LV_SYMBOL_HOME, TR("Weather", "날씨"));
-    v->owm_key = text_field(row(card, TR("API key", "API 키")), v, s.owm_api_key, sizeof(s.owm_api_key) - 1, false);
-    v->owm_city = text_field(row(card, TR("City", "도시")), v, s.weather_city, sizeof(s.weather_city) - 1, false);
-    hint(card, TR("OpenWeatherMap API key (openweathermap.org, free). City: ID (1835848 = Seoul) or name,country "
-                  "(Seoul,KR). Without a key, Open-Meteo is used for the built-in location.",
-                  "OpenWeatherMap API 키 (openweathermap.org 무료 가입). 도시: 도시 ID (1835848 = 서울) 또는 "
-                  "이름,국가 (Seoul,KR). 키가 없으면 Open-Meteo 로 기본 위치의 날씨를 받습니다."));
-
-    card = section(body, LV_SYMBOL_SHUFFLE, TR("Stocks", "주식"));
-    v->symbols = text_field(row(card, TR("Symbols", "종목")), v, s.stock_symbols, sizeof(s.stock_symbols) - 1, false);
-    hint(card, TR("Comma separated Yahoo symbols. ^KS11 = KOSPI, 005930.KS = Samsung",
-                  "쉼표로 구분한 Yahoo 종목 코드. ^KS11 = 코스피, 005930.KS = 삼성전자"));
 
     card = section(body, LV_SYMBOL_HOME, TR("Web settings", "웹 설정"));
     lv_obj_t *addr = ui_label(row(card, TR("Address", "주소")), UI_FONT_M, UI_COLOR_TEXT, "");

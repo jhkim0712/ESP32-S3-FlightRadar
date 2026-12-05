@@ -12,14 +12,10 @@ esp_err_t web_send_error(httpd_req_t *req, const char *status, const char *messa
 esp_err_t web_send_json(httpd_req_t *req, cJSON *root);
 // PIN 확인 (X-PIN 헤더, 없으면 ?pin=). 실패하면 오류 응답까지 보내고 false.
 bool web_authorized(httpd_req_t *req);
-// 요청 본문(JSON 객체, 최대 4KB)을 읽는다. 실패하면 오류 응답까지 보내고 NULL.
+// 요청 본문(JSON 객체, 최대 2KB)을 읽는다. 실패하면 오류 응답까지 보내고 NULL.
 cJSON *web_read_json_body(httpd_req_t *req);
 // URL 쿼리 값을 URL 디코딩해 out 에 복사한다. 없거나 너무 길면 false (out 은 "").
 bool web_query_param(httpd_req_t *req, const char *key, char *out, size_t size);
 
-// 사진 API (web_photos.c)
-esp_err_t web_photos_register(httpd_handle_t server);
-// 사진 피드 API (web_feeds.c)
-esp_err_t web_feeds_register(httpd_handle_t server);
 // 펌웨어 업데이트 API (web_ota.c)
 esp_err_t web_ota_register(httpd_handle_t server);

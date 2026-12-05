@@ -1,3 +1,4 @@
+// 공유 상태 저장소와 APP_EVENT 발행 (app_state.h 참고).
 #include "app_state.h"
 
 #include <string.h>
@@ -10,9 +11,6 @@ ESP_EVENT_DEFINE_BASE(APP_EVENT);
 static const char *TAG = "app_state";
 
 static SemaphoreHandle_t s_lock;
-static weather_info_t    s_weather;
-static stock_list_t      s_stocks;
-static media_info_t      s_media;
 static wifi_scan_t       s_scan;
 static char              s_ip[16];
 
@@ -54,15 +52,6 @@ esp_err_t app_event_post(app_event_id_t id, const void *data, size_t size)
         memcpy((out), &(src), sizeof(src));  \
         xSemaphoreGive(s_lock);              \
     } while (0)
-
-void app_state_set_weather(const weather_info_t *w) { STATE_SET(s_weather, w, APP_EVT_WEATHER_UPDATED); }
-void app_state_get_weather(weather_info_t *out)     { STATE_GET(out, s_weather); }
-
-void app_state_set_stocks(const stock_list_t *s)    { STATE_SET(s_stocks, s, APP_EVT_STOCKS_UPDATED); }
-void app_state_get_stocks(stock_list_t *out)        { STATE_GET(out, s_stocks); }
-
-void app_state_set_media(const media_info_t *m)     { STATE_SET(s_media, m, APP_EVT_MEDIA_UPDATED); }
-void app_state_get_media(media_info_t *out)         { STATE_GET(out, s_media); }
 
 void app_state_set_wifi_scan(const wifi_scan_t *s)  { STATE_SET(s_scan, s, APP_EVT_WIFI_SCAN_DONE); }
 void app_state_get_wifi_scan(wifi_scan_t *out)      { STATE_GET(out, s_scan); }

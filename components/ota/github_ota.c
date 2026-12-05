@@ -26,7 +26,7 @@
 #define API_URL             "https://api.github.com/repos/" CONFIG_APP_OTA_GITHUB_OWNER "/" \
                             CONFIG_APP_OTA_GITHUB_REPO "/releases/latest"
 #define API_HEADERS         "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28"
-#define USER_AGENT          "Mozilla/5.0 (ESP32-S3; SmartDisplay)"
+#define USER_AGENT          "Mozilla/5.0 (ESP32-S3; FlightRadar)"
 #define VALID_AFTER_US      (60 * 1000 * 1000LL)   // 새 펌웨어가 이만큼 동작하면 롤백 취소
 #define RESTART_DELAY_US    (3 * 1000 * 1000LL)    // 완료 메시지를 보여 줄 시간
 

@@ -1,4 +1,4 @@
-// 웹 설정 서버 (esp_http_server + mDNS). API 는 web_server.h 참고.
+// 웹 설정 서버 (esp_http_server + mDNS, http://flight-radar.local). API 는 web_server.h 참고.
 // 핸들러는 모두 HTTP 서버 태스크 하나에서 순서대로 실행되므로 PIN 실패 횟수 등에 잠금이 필요 없다.
 
 #include "web_server.h"
@@ -25,9 +25,14 @@
 #include "freertos/event_groups.h"
 #include "mdns.h"
 #include "net.h"
-#include "services.h"
+#include "sdkconfig.h"
 
-#define MAX_BODY_LEN        4096   // 사진 피드 목록 (8 x 256)
+#define MAX_BODY_LEN        2048   // 설정 JSON (FR24 토큰 최대 255자 포함)
+#ifdef CONFIG_APP_FR24_USE_SANDBOX
+#define FR24_SANDBOX        true
+#else
+#define FR24_SANDBOX        false
+#endif
 #define PIN_MAX_FAILS       5
 #define PIN_LOCK_US         (30 * 1000 * 1000LL)
 #define SCAN_TIMEOUT_MS     10000
@@ -199,21 +204,23 @@ static esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "heap_psram_kb", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     cJSON_AddBoolToObject(root, "restart_required", s.rotation != s_boot_rotation);
 
-    static const char *const k_weather_status[] = { "none", "ok", "network", "bad_key", "city_not_found", "http", "parse" };
-    weather_status_t ws = weather_last_status();
-    weather_info_t w;
-    app_state_get_weather(&w);
-    cJSON *weather = cJSON_AddObjectToObject(root, "weather");
-    cJSON_AddStringToObject(weather, "provider", s.owm_api_key[0] ? "openweathermap" : "open-meteo");
-    cJSON_AddStringToObject(weather, "status", ws < sizeof(k_weather_status) / sizeof(k_weather_status[0])
-                                               ? k_weather_status[ws] : "unknown");
-    if (w.valid) {
-        cJSON_AddStringToObject(weather, "city", w.city);
-        cJSON_AddNumberToObject(weather, "temp", w.temp_c);
-        cJSON_AddNumberToObject(weather, "humidity", w.humidity);
-        cJSON_AddNumberToObject(weather, "updated_at", (double)w.updated_at);
-    }
+    // FR24 API 상태. 마지막 응답 코드/시각, 오늘 사용 크레딧은 2·6단계에서 채운다.
+    cJSON *fr24 = cJSON_AddObjectToObject(root, "fr24");
+    cJSON_AddStringToObject(fr24, "airport", s.airport_code);
+    cJSON_AddBoolToObject(fr24, "sandbox", FR24_SANDBOX);
     return web_send_json(req, root);
+}
+
+// 토큰이 설정되어 있는지만 확인한다 (값은 응답에 넣지 않는다)
+static bool fr24_token_is_set(void)
+{
+    char *token = malloc(SETTINGS_FR24_TOKEN_MAX);
+    bool set = token && settings_get_fr24_token(token, SETTINGS_FR24_TOKEN_MAX) == ESP_OK && token[0];
+    if (token) {
+        memset(token, 0, SETTINGS_FR24_TOKEN_MAX);
+        free(token);
+    }
+    return set;
 }
 
 static esp_err_t get_settings(httpd_req_t *req)
@@ -228,16 +235,18 @@ static esp_err_t get_settings(httpd_req_t *req)
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "wifi_ssid", s.wifi_ssid);
     cJSON_AddBoolToObject(root, "wifi_pass_set", s.wifi_pass[0] != '\0');
-    cJSON_AddStringToObject(root, "ui_mode", s.ui_mode == UI_MODE_SLIDE ? "slide" : "widget");
     cJSON_AddStringToObject(root, "language", s.language == APP_LANG_KO ? "ko" : "en");
     cJSON_AddNumberToObject(root, "rotation", s.rotation * 90);
-    cJSON_AddNumberToObject(root, "photo_interval_s", s.photo_interval_s);
-    cJSON_AddStringToObject(root, "stock_symbols", s.stock_symbols);
-    // API 키는 비밀번호처럼 돌려주지 않는다: 설정 여부와 끝 4자리만
-    size_t key_len = strlen(s.owm_api_key);
-    cJSON_AddBoolToObject(root, "owm_api_key_set", key_len > 0);
-    cJSON_AddStringToObject(root, "owm_api_key_hint", key_len >= 4 ? s.owm_api_key + key_len - 4 : "");
-    cJSON_AddStringToObject(root, "weather_city", s.weather_city);
+    cJSON_AddStringToObject(root, "airport_code", s.airport_code);
+    cJSON_AddBoolToObject(root, "fr24_token_set", fr24_token_is_set());   // 토큰 값은 돌려주지 않는다
+    cJSON_AddNumberToObject(root, "poll_interval_s", s.poll_interval_s);
+    cJSON_AddNumberToObject(root, "max_aircraft", s.max_aircraft);
+    cJSON_AddNumberToObject(root, "daily_credit_budget", s.daily_credit_budget);
+    cJSON_AddNumberToObject(root, "default_zoom", s.default_zoom);
+    cJSON_AddBoolToObject(root, "show_trails", s.show_trails);
+    cJSON_AddBoolToObject(root, "screen_off_enabled", s.screen_off_enabled);
+    cJSON_AddNumberToObject(root, "screen_off_start_min", s.screen_off_start_min);
+    cJSON_AddNumberToObject(root, "screen_off_end_min", s.screen_off_end_min);
     return web_send_json(req, root);
 }
 
@@ -252,6 +261,34 @@ static bool take_string(cJSON *root, const char *key, char *out, size_t size)
         return false;
     }
     strlcpy(out, item->valuestring, size);
+    return true;
+}
+
+// 정수 항목: 없으면 그대로 두고, 있으면 정수이고 범위 안이어야 한다
+static bool take_int(cJSON *root, const char *key, int lo, int hi, int *out)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (!item) {
+        return true;
+    }
+    if (!cJSON_IsNumber(item) || item->valuedouble != (double)item->valueint ||
+        item->valueint < lo || item->valueint > hi) {
+        return false;
+    }
+    *out = item->valueint;
+    return true;
+}
+
+static bool take_bool(cJSON *root, const char *key, bool *out)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (!item) {
+        return true;
+    }
+    if (!cJSON_IsBool(item)) {
+        return false;
+    }
+    *out = cJSON_IsTrue(item);
     return true;
 }
 
@@ -273,23 +310,23 @@ static esp_err_t post_settings(httpd_req_t *req)
     const char *bad = NULL;
     if (!take_string(root, "wifi_ssid", s.wifi_ssid, sizeof(s.wifi_ssid))) bad = "wifi_ssid";
     if (!take_string(root, "wifi_pass", s.wifi_pass, sizeof(s.wifi_pass))) bad = "wifi_pass";
-    if (!take_string(root, "stock_symbols", s.stock_symbols, sizeof(s.stock_symbols))) bad = "stock_symbols";
-    if (!take_string(root, "owm_api_key", s.owm_api_key, sizeof(s.owm_api_key))) bad = "owm_api_key";
-    if (!take_string(root, "weather_city", s.weather_city, sizeof(s.weather_city))) bad = "weather_city";
-    for (const char *p = s.owm_api_key; *p && !bad; p++) {
-        if (!isalnum((unsigned char)*p)) bad = "owm_api_key";   // URL 에 그대로 들어간다
-    }
-    for (const unsigned char *p = (const unsigned char *)s.weather_city; *p && !bad; p++) {
-        if (*p < 0x20) bad = "weather_city";
-    }
 
-    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "ui_mode");
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(root, "airport_code");
+    if (item && !settings_normalize_airport(cJSON_GetStringValue(item), s.airport_code)) bad = "airport_code";
+
+    // 토큰: 보낸 경우만 바꾼다 ("" = 삭제). 값은 로그에 남기지 않는다.
+    char *token = NULL;
+    item = cJSON_GetObjectItemCaseSensitive(root, "fr24_token");
     if (item) {
         const char *v = cJSON_GetStringValue(item);
-        if (v && strcmp(v, "widget") == 0) s.ui_mode = UI_MODE_WIDGET;
-        else if (v && strcmp(v, "slide") == 0) s.ui_mode = UI_MODE_SLIDE;
-        else bad = "ui_mode";
+        if (v && (v[0] == '\0' || settings_fr24_token_valid(v))) {
+            token = strdup(v);
+            if (!token) bad = "no memory";
+        } else {
+            bad = "fr24_token";
+        }
     }
+
     item = cJSON_GetObjectItemCaseSensitive(root, "language");
     if (item) {
         const char *v = cJSON_GetStringValue(item);
@@ -303,18 +340,36 @@ static esp_err_t post_settings(httpd_req_t *req)
         if (deg == 0 || deg == 90 || deg == 180 || deg == 270) s.rotation = (ui_rotation_t)(deg / 90);
         else bad = "rotation";
     }
-    item = cJSON_GetObjectItemCaseSensitive(root, "photo_interval_s");
-    if (item) {
-        int sec = cJSON_IsNumber(item) ? item->valueint : 0;
-        if (sec >= 3 && sec <= 3600) s.photo_interval_s = sec;
-        else bad = "photo_interval_s";
-    }
+    int start = s.screen_off_start_min, end = s.screen_off_end_min;
+    if (!take_int(root, "poll_interval_s", SETTINGS_POLL_MIN_S, SETTINGS_POLL_MAX_S, &s.poll_interval_s))
+        bad = "poll_interval_s";
+    if (!take_int(root, "max_aircraft", 1, SETTINGS_MAX_AIRCRAFT_MAX, &s.max_aircraft)) bad = "max_aircraft";
+    if (!take_int(root, "daily_credit_budget", 0, 100000000, &s.daily_credit_budget)) bad = "daily_credit_budget";
+    if (!take_int(root, "default_zoom", SETTINGS_ZOOM_MIN, SETTINGS_ZOOM_MAX, &s.default_zoom)) bad = "default_zoom";
+    if (!take_bool(root, "show_trails", &s.show_trails)) bad = "show_trails";
+    if (!take_bool(root, "screen_off_enabled", &s.screen_off_enabled)) bad = "screen_off_enabled";
+    if (!take_int(root, "screen_off_start_min", 0, 24 * 60 - 1, &start)) bad = "screen_off_start_min";
+    if (!take_int(root, "screen_off_end_min", 0, 24 * 60 - 1, &end)) bad = "screen_off_end_min";
+    s.screen_off_start_min = (int16_t)start;
+    s.screen_off_end_min = (int16_t)end;
     cJSON_Delete(root);
 
     if (bad) {
+        if (token) {
+            memset(token, 0, strlen(token));
+            free(token);
+        }
         return web_send_error(req, "400 Bad Request", bad);
     }
-    if (settings_save(&s) != ESP_OK) {
+    esp_err_t save_err = settings_save(&s);
+    if (save_err == ESP_OK && token) {
+        save_err = settings_set_fr24_token(token);
+    }
+    if (token) {
+        memset(token, 0, strlen(token));
+        free(token);
+    }
+    if (save_err != ESP_OK) {
         return web_send_error(req, "500 Internal Server Error", "save failed");
     }
     bool wifi_changed = strcmp(old_ssid, s.wifi_ssid) != 0 || strcmp(old_pass, s.wifi_pass) != 0;
@@ -393,7 +448,7 @@ static void start_mdns(void)
     esp_err_t err = mdns_init();
     if (err == ESP_OK) {
         mdns_hostname_set(WEB_HOSTNAME);
-        mdns_instance_name_set("Smart Display");
+        mdns_instance_name_set("Flight Radar");
         err = mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
     }
     if (err != ESP_OK) {
@@ -434,8 +489,6 @@ esp_err_t web_server_start(void)
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         ESP_RETURN_ON_ERROR(httpd_register_uri_handler(s_server, &uris[i]), TAG, "uri %s", uris[i].uri);
     }
-    ESP_RETURN_ON_ERROR(web_photos_register(s_server), TAG, "photos");
-    ESP_RETURN_ON_ERROR(web_feeds_register(s_server), TAG, "feeds");
     ESP_RETURN_ON_ERROR(web_ota_register(s_server), TAG, "ota");
 
     start_mdns();

@@ -1,12 +1,10 @@
-// 공통 테마, 카드 스타일, 포맷 헬퍼
+// 공통 테마, 카드 스타일, 폰트, 날짜 포맷 헬퍼
 
 #include "ui_internal.h"
 
-#include <math.h>
 #include <string.h>
 
 #define FONT_KR_PATH        "S:" STORAGE_LFS_MOUNT_POINT "/fonts/NotoSansKR-subset.ttf"   // S: = LVGL stdio 드라이버
-#define FONT_WEATHER_PATH   "S:" STORAGE_LFS_MOUNT_POINT "/fonts/weather-icons.ttf"
 
 static lv_style_t s_card;
 static lv_style_t s_screen;
@@ -14,8 +12,6 @@ static lv_style_t s_screen;
 const lv_font_t *ui_font_s = &lv_font_montserrat_14;
 const lv_font_t *ui_font_m = &lv_font_montserrat_20;
 const lv_font_t *ui_font_l = &lv_font_montserrat_28;
-const lv_font_t *ui_font_weather_l;
-const lv_font_t *ui_font_weather_s;
 
 static bool       s_korean_font;
 static app_lang_t s_lang = APP_LANG_EN;
@@ -42,8 +38,6 @@ void ui_fonts_init(void)
     } else {
         LV_LOG_WARN("Korean font not found (%s) - UI stays in English", FONT_KR_PATH);
     }
-    ui_font_weather_l = load_ttf(FONT_WEATHER_PATH, 88, 16, NULL);
-    ui_font_weather_s = load_ttf(FONT_WEATHER_PATH, 52, 16, NULL);
 }
 
 void ui_lang_set(app_lang_t lang)
@@ -114,13 +108,6 @@ lv_obj_t *ui_card_create(lv_obj_t *parent)
     return card;
 }
 
-lv_obj_t *ui_card_title(lv_obj_t *card, const char *symbol, const char *text)
-{
-    lv_obj_t *label = ui_label(card, UI_FONT_S, UI_COLOR_DIM, "");
-    lv_label_set_text_fmt(label, "%s  %s", symbol ? symbol : "", text);
-    return label;
-}
-
 lv_obj_t *ui_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color, const char *text)
 {
     lv_obj_t *label = lv_label_create(parent);
@@ -139,45 +126,6 @@ bool ui_is_portrait(void)
 int32_t ui_content_height(void)
 {
     return lv_display_get_vertical_resolution(lv_display_get_default()) - UI_STATUS_BAR_H;
-}
-
-// printf 의 부동소수점/long long 지원 여부(libc 설정)에 의존하지 않도록 직접 변환한다.
-// 예) 2615.4 -> "2,615.40" (decimals=2), 71500 -> "71,500" (decimals=0)
-void ui_fmt_number(char *buf, size_t size, double value, int decimals)
-{
-    char tmp[40];
-    int  pos = sizeof(tmp) - 1;
-    tmp[pos] = '\0';
-
-    bool neg = value < 0;
-    int64_t scale = 1;
-    for (int i = 0; i < decimals; i++) {
-        scale *= 10;
-    }
-    int64_t fixed = (int64_t)llround(fabs(value) * (double)scale);
-    int64_t ipart = fixed / scale;
-    int64_t fpart = fixed % scale;
-
-    for (int i = 0; i < decimals; i++) {
-        tmp[--pos] = (char)('0' + fpart % 10);
-        fpart /= 10;
-    }
-    if (decimals > 0) {
-        tmp[--pos] = '.';
-    }
-    int digits = 0;
-    do {
-        if (digits > 0 && digits % 3 == 0) {
-            tmp[--pos] = ',';
-        }
-        tmp[--pos] = (char)('0' + ipart % 10);
-        ipart /= 10;
-        digits++;
-    } while (ipart > 0 && pos > 1);
-    if (neg && fixed != 0) {
-        tmp[--pos] = '-';
-    }
-    strlcpy(buf, &tmp[pos], size);
 }
 
 static void free_user_data_cb(lv_event_t *e)

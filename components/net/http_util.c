@@ -15,7 +15,7 @@
 #define HTTP_TIMEOUT_MS     15000
 #define HTTP_MAX_BODY       (512 * 1024)
 #define HTTP_CHUNK          2048
-#define HTTP_USER_AGENT     "Mozilla/5.0 (ESP32-S3; SmartDisplay)"
+#define HTTP_USER_AGENT     "Mozilla/5.0 (ESP32-S3; FlightRadar)"
 
 static const char *TAG = "http";
 
