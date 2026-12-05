@@ -243,3 +243,34 @@ esp_err_t settings_get_web_pin(char *out, size_t size)
     nvs_close(h);
     return err;
 }
+
+// ---- 구조체 캐시 ----
+
+esp_err_t settings_get_blob(const char *key, void *out, size_t size)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NS, NVS_READONLY, &h);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    ESP_RETURN_ON_ERROR(err, TAG, "open");
+    size_t len = 0;
+    err = nvs_get_blob(h, key, NULL, &len);
+    if (err == ESP_OK && len == size) {
+        err = nvs_get_blob(h, key, out, &len);
+    } else if (err == ESP_OK || err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_ERR_NOT_FOUND;   // 없음 또는 구조체 크기가 바뀜
+    }
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t settings_set_blob(const char *key, const void *data, size_t size)
+{
+    nvs_handle_t h;
+    ESP_RETURN_ON_ERROR(nvs_open(NS, NVS_READWRITE, &h), TAG, "open");
+    esp_err_t err = nvs_set_blob(h, key, data, size);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}

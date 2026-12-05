@@ -186,7 +186,8 @@ const T = {
     login: "접속", badPin: "PIN 이 맞지 않습니다.", locked: "여러 번 틀렸습니다. 30초 뒤에 다시 시도하세요.",
     offline: "기기에 연결할 수 없습니다.", status: "상태", firmware: "펌웨어", network: "네트워크",
     notConnected: "연결 안 됨", time: "시각", notSynced: "동기화 전", uptime: "동작 시간", memory: "남은 메모리",
-    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "API 토큰 없음",
+    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "API 토큰 없음", aircraft: "대", credits24h: "24시간 크레딧", lastOk: "마지막 갱신", stale: "오래됨", lastHttp: "마지막 응답",
+    st_idle: "대기", st_ok: "정상", st_no_token: "API 토큰 없음", st_bad_token: "API 키 확인 (401)", st_no_credits: "크레딧 소진 (402)", st_rate_limited: "요청 한도 초과 (429)", st_bad_request: "요청 오류", st_airport_not_found: "공항을 찾을 수 없음", st_server_error: "서버 오류", st_net_error: "통신 오류", st_parse_error: "응답 해석 오류",
     ssid: "네트워크 이름", scan: "검색", scanning: "검색 중...", noAps: "찾은 네트워크가 없습니다.",
     password: "비밀번호", wifiHint: "비밀번호를 비워 두면 그대로 유지됩니다. 네트워크를 바꾸면 기기가 다시 연결하므로 이 페이지와 연결이 끊길 수 있습니다.",
     airport: "공항 코드", token: "API 토큰", clearToken: "토큰 삭제", tokenSet: "설정됨 (바꾸려면 새 토큰 입력)", tokenNotSet: "없음",
@@ -211,7 +212,8 @@ const T = {
     login: "Sign in", badPin: "Wrong PIN.", locked: "Too many wrong PINs. Try again in 30 seconds.",
     offline: "Cannot reach the device.", status: "Status", firmware: "Firmware", network: "Network",
     notConnected: "Not connected", time: "Time", notSynced: "not synced", uptime: "Uptime", memory: "Free memory",
-    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "no API token",
+    fr24Status: "Flightradar24", sandbox: "sandbox", tokenMissing: "no API token", aircraft: "aircraft", credits24h: "credits (24h)", lastOk: "last update", stale: "stale", lastHttp: "last response",
+    st_idle: "idle", st_ok: "OK", st_no_token: "no API token", st_bad_token: "check API key (401)", st_no_credits: "out of credits (402)", st_rate_limited: "rate limited (429)", st_bad_request: "bad request", st_airport_not_found: "airport not found", st_server_error: "server error", st_net_error: "network error", st_parse_error: "bad response",
     ssid: "Network name", scan: "Scan", scanning: "Scanning...", noAps: "No networks found.",
     password: "Password", wifiHint: "Leave the password empty to keep it. Changing the network makes the device reconnect, so this page may lose its connection.",
     airport: "Airport code", token: "API token", clearToken: "Remove token", tokenSet: "set (enter a new token to replace it)", tokenNotSet: "not set",
@@ -313,9 +315,12 @@ function fmtUptime(s) {
 }
 function fr24Text(f) {
   if (!f) return "";
-  const parts = [f.airport];
+  const parts = [f.airport, t("st_" + f.state) || f.state];
   if (f.sandbox) parts.push(t("sandbox"));
-  if (loaded && !loaded.fr24_token_set) parts.push(t("tokenMissing"));
+  if (f.state === "ok" || f.last_ok_at) parts.push(`${f.aircraft} ${t("aircraft")}`);
+  if (f.last_ok_at) parts.push(`${t("lastOk")} ${new Date(f.last_ok_at * 1000).toLocaleTimeString(lang)}${f.stale ? " (" + t("stale") + ")" : ""}`);
+  if (f.last_http) parts.push(`${t("lastHttp")} HTTP ${f.last_http}`);
+  if (f.credits_24h >= 0) parts.push(`${t("credits24h")} ${f.credits_24h.toLocaleString(lang)}`);
   return parts.join("  ·  ");
 }
 async function refreshStatus() {

@@ -204,10 +204,31 @@ static esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "heap_psram_kb", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     cJSON_AddBoolToObject(root, "restart_required", s.rotation != s_boot_rotation);
 
-    // FR24 API 상태. 마지막 응답 코드/시각, 오늘 사용 크레딧은 2·6단계에서 채운다.
+    // FR24 API 상태 (토큰은 넣지 않는다)
+    static const char *const STATES[] = {
+        [FR24_STATE_IDLE] = "idle", [FR24_STATE_OK] = "ok", [FR24_STATE_NO_TOKEN] = "no_token",
+        [FR24_STATE_BAD_TOKEN] = "bad_token", [FR24_STATE_NO_CREDITS] = "no_credits",
+        [FR24_STATE_RATE_LIMITED] = "rate_limited", [FR24_STATE_BAD_REQUEST] = "bad_request",
+        [FR24_STATE_AIRPORT_NOT_FOUND] = "airport_not_found", [FR24_STATE_SERVER_ERROR] = "server_error",
+        [FR24_STATE_NET_ERROR] = "net_error", [FR24_STATE_PARSE_ERROR] = "parse_error",
+    };
+    api_status_t st;
+    app_state_get_api_status(&st);
     cJSON *fr24 = cJSON_AddObjectToObject(root, "fr24");
     cJSON_AddStringToObject(fr24, "airport", s.airport_code);
     cJSON_AddBoolToObject(fr24, "sandbox", FR24_SANDBOX);
+    cJSON_AddStringToObject(fr24, "state", (unsigned)st.state < sizeof(STATES) / sizeof(STATES[0]) &&
+                                           STATES[st.state] ? STATES[st.state] : "unknown");
+    cJSON_AddNumberToObject(fr24, "last_http", st.last_http);
+    cJSON_AddNumberToObject(fr24, "last_attempt_at", (double)st.last_attempt_at);
+    cJSON_AddNumberToObject(fr24, "last_ok_at", (double)st.last_ok_at);
+    cJSON_AddBoolToObject(fr24, "stale", st.stale);
+    cJSON_AddNumberToObject(fr24, "retry_in_s", st.retry_in_s);
+    cJSON_AddNumberToObject(fr24, "credits_24h", st.credits_24h);   // -1 = 아직 모름
+    cJSON_AddNumberToObject(fr24, "last_poll_credits", st.last_poll_credits);
+    const aircraft_snapshot_t *snap = app_state_aircraft_lock();
+    cJSON_AddNumberToObject(fr24, "aircraft", snap ? snap->count : 0);
+    app_state_aircraft_unlock();
     return web_send_json(req, root);
 }
 

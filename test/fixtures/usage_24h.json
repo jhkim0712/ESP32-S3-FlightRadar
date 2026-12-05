@@ -1,0 +1,7 @@
+{
+  "data": [
+    { "endpoint": "live/flight-positions/full?{filters}", "request_count": 1, "credits": 936 },
+    { "endpoint": "static/airports/{code}/full", "request_count": 2, "credits": 100 },
+    { "endpoint": "usage", "request_count": 3, "credits": null }
+  ]
+}

@@ -64,7 +64,12 @@ esp_err_t http_get_alloc(const char *url, const char *extra_headers,
 
     // extra_headers: "Name: value\r\nName2: value2" (선택)
     if (extra_headers) {
+        size_t copy_len = strlen(extra_headers);
         char *copy = strdup(extra_headers);
+        if (!copy) {
+            esp_http_client_cleanup(client);
+            return ESP_ERR_NO_MEM;
+        }
         char *save = NULL;
         for (char *line = strtok_r(copy, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
             char *colon = strchr(line, ':');
@@ -77,6 +82,7 @@ esp_err_t http_get_alloc(const char *url, const char *extra_headers,
                 esp_http_client_set_header(client, line, value);
             }
         }
+        memset(copy, 0, copy_len);   // 인증 토큰이 들어 있을 수 있다 (strtok_r 가 NUL 을 넣었으므로 원래 길이로)
         free(copy);
     }
 

@@ -70,6 +70,11 @@ bool      settings_fr24_token_valid(const char *token);
 // 로그용 마스킹: 앞 4자리 + "***" (짧으면 "***")
 void      settings_mask_token(const char *token, char *out, size_t size);
 
+// 다른 컴포넌트의 고정 크기 구조체 캐시 (예: 마지막 공항 정보). 저장된 크기가 다르면 ESP_ERR_NOT_FOUND
+// (구조체가 바뀐 펌웨어로 업데이트한 경우 옛 캐시를 무시하기 위함). key 는 15자 이하.
+esp_err_t settings_get_blob(const char *key, void *out, size_t size);
+esp_err_t settings_set_blob(const char *key, const void *data, size_t size);
+
 // 웹 설정 페이지 접속 PIN (6자리 숫자). 처음 호출할 때 무작위로 만들어 NVS 에 저장한다.
 esp_err_t settings_get_web_pin(char *out, size_t size);    // size >= 7
 

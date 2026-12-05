@@ -1,0 +1,13 @@
+{
+  "data": [
+    { "fr24_id": "aaaa0001", "lat": 37.5, "lon": 126.9, "track": 360, "alt": 0, "gspeed": 0, "squawk": 7700,
+      "flight": null, "callsign": "KAL123VERYLONGCALLSIGN", "timestamp": "2026-03-01T00:00:00.123+09:00" },
+    { "fr24_id": "aaaa0002", "lat": 37.6, "lon": 127.0, "track": -90, "alt": 250000, "vspeed": -99999,
+      "timestamp": "not a date", "eta": null },
+    { "fr24_id": "aaaa0003", "lon": 127.1, "alt": 1000 },
+    { "lat": 37.7, "lon": 127.2 },
+    { "fr24_id": "aaaa0004", "lat": 91.0, "lon": 127.2 },
+    "not an object",
+    { "fr24_id": "aaaa0005", "lat": 37.8, "lon": 127.3, "squawk": "7500", "type": "B77W", "reg": "HL7782" }
+  ]
+}

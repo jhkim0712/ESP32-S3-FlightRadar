@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <time.h>
 #include "esp_event.h"
+#include "app_types.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -22,18 +23,18 @@ typedef enum {
     APP_EVT_WIFI_DISCONNECTED,
     APP_EVT_WIFI_SCAN_DONE,      // app_state_get_wifi_scan()
     APP_EVT_TIME_SYNCED,
-    APP_EVT_AIRPORT_UPDATED,     // 공항 정보 조회 성공 (2단계)
-    APP_EVT_AIRPORT_ERROR,       // data: int HTTP 상태 (0 = 통신 오류) (2단계)
-    APP_EVT_AIRCRAFT_UPDATED,    // 항공기 스냅샷 교체됨 (2단계)
-    APP_EVT_API_STATUS,          // FR24 API 상태 (응답 코드, 크레딧) 변경 (2단계)
+    APP_EVT_AIRPORT_UPDATED,     // app_state_get_airport()
+    APP_EVT_AIRPORT_ERROR,       // data: int HTTP 상태 (0 = 통신 오류)
+    APP_EVT_AIRCRAFT_UPDATED,    // 항공기 스냅샷 교체됨 → app_state_aircraft_lock()
+    APP_EVT_API_STATUS,          // app_state_get_api_status()
     APP_EVT_TILE_READY,          // data: 타일 z/x/y (3단계)
     APP_EVT_OTA_AVAILABLE,       // data: ota_release_t (ota.h) → 팝업 (태그마다 한 번)
     APP_EVT_OTA_PROGRESS,        // data: int 0..100
     APP_EVT_OTA_DONE,            // data: esp_err_t
 
     // UI → 서비스
-    APP_EVT_REQ_SET_AIRPORT,     // data: char[5] 공항 코드 (IATA/ICAO, NUL 종료) (2단계)
-    APP_EVT_REQ_VIEW_CHANGED,    // data: 새 bounds. 이동이 끝나고 500ms 뒤 1회 (3단계)
+    APP_EVT_REQ_SET_AIRPORT,     // data: char[5] 공항 코드 (IATA/ICAO, NUL 종료). 성공하면 net_worker 가 설정에 저장
+    APP_EVT_REQ_VIEW_CHANGED,    // data: geo_bounds_t 화면 영역 (+10% 여유). 이동이 끝나고 500ms 뒤 1회
     APP_EVT_REQ_REFRESH,         // 항공기 즉시 갱신
     APP_EVT_REQ_WIFI_SCAN,       // 설정 페이지의 Wi-Fi 스캔
     APP_EVT_REQ_TILES,           // data: 필요한 타일 목록 (3단계)
@@ -71,6 +72,23 @@ void app_state_get_wifi_scan(wifi_scan_t *out);
 
 void app_state_set_ip(const char *ip);                   // 이벤트 발행 안 함
 void app_state_get_ip(char *out, size_t size);           // 연결 안 됨: ""
+
+// ---- 공항 ----
+void app_state_set_airport(const airport_t *a);          // APP_EVT_AIRPORT_UPDATED 발행
+void app_state_get_airport(airport_t *out);              // 없으면 valid == false
+
+// ---- 항공기 스냅샷 (더블 버퍼, PSRAM) ----
+// 쓰기: net_worker 만. app_state_aircraft_back() 으로 뒤 버퍼를 받아 채운 뒤 publish 로 앞뒤를 바꾼다.
+//       (UI 는 뒤 버퍼를 보지 않으므로 채우는 동안 잠금이 필요 없다)
+// 읽기: lock 으로 앞 버퍼를 빌리고 짧게 읽은 뒤 unlock. 잠근 동안 publish 가 기다린다.
+aircraft_snapshot_t       *app_state_aircraft_back(void);
+void                       app_state_aircraft_publish(void);   // APP_EVT_AIRCRAFT_UPDATED 발행
+const aircraft_snapshot_t *app_state_aircraft_lock(void);
+void                       app_state_aircraft_unlock(void);
+
+// ---- FR24 API 상태 ----
+void app_state_set_api_status(const api_status_t *s);    // APP_EVT_API_STATUS 발행
+void app_state_get_api_status(api_status_t *out);
 
 #ifdef __cplusplus
 }

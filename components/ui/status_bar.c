@@ -1,6 +1,7 @@
 // 상태 표시줄: lv_layer_top 에 두어 화면이 바뀌어도 유지된다.
-//   [Wi-Fi] [공항 코드 (+ 이름, 2단계)]            12:34:56 KST   [설정]
-// 마지막 갱신 시각/크레딧(2·6단계), 공항 이름 탭 → 공항 입력 화면(5단계)은 이후 단계에서 추가한다.
+//   [Wi-Fi] RKSI 인천국제공항      갱신 3초 전   12:34:56 KST   [설정]
+// API 상태 칸은 시계 tick(1초)과 API 상태 이벤트 때 다시 쓴다. 오류는 빨간색.
+// 오늘 사용 크레딧(6단계), 공항 이름 탭 → 공항 입력 화면(5단계)은 이후 단계에서 추가한다.
 
 #include "ui_internal.h"
 
@@ -14,7 +15,20 @@ static void wifi_cb(lv_observer_t *o, lv_subject_t *s)
 
 static void airport_cb(lv_observer_t *o, lv_subject_t *s)
 {
-    lv_label_set_text(lv_observer_get_target_obj(o), ui_airport_code());
+    char buf[80];
+    ui_airport_title(buf, sizeof(buf));
+    lv_label_set_text(lv_observer_get_target_obj(o), buf);
+}
+
+// ui_subj_api 와 ui_subj_time 두 subject 에 붙는다 ("n초 전" 은 매초 바뀜)
+static void api_cb(lv_observer_t *o, lv_subject_t *s)
+{
+    lv_obj_t *label = lv_observer_get_target_obj(o);
+    char buf[48];
+    bool err = false;
+    ui_api_status_text(buf, sizeof(buf), &err);
+    lv_label_set_text(label, buf);
+    lv_obj_set_style_text_color(label, err ? UI_COLOR_ALERT : UI_COLOR_DIM, 0);
 }
 
 static void time_cb(lv_observer_t *o, lv_subject_t *s)
@@ -57,6 +71,10 @@ void ui_status_bar_create(void)
     lv_obj_set_flex_grow(airport, 1);
     lv_label_set_long_mode(airport, LV_LABEL_LONG_MODE_DOTS);
     lv_subject_add_observer_obj(&ui_subj_airport, airport_cb, airport, NULL);
+
+    lv_obj_t *api = ui_label(bar, UI_FONT_S, UI_COLOR_DIM, "");
+    lv_subject_add_observer_obj(&ui_subj_api, api_cb, api, NULL);
+    lv_subject_add_observer_obj(&ui_subj_time, api_cb, api, NULL);
 
     lv_obj_t *clock = ui_label(bar, UI_FONT_M, UI_COLOR_TEXT, "");
     lv_subject_add_observer_obj(&ui_subj_time, time_cb, clock, NULL);

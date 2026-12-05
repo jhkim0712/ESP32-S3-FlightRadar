@@ -41,7 +41,9 @@ void ui_fmt_date(char *buf, size_t size, const struct tm *tm, bool long_form);
 extern lv_subject_t ui_subj_time;       // int: epoch seconds (1초마다)
 extern lv_subject_t ui_subj_wifi;       // int: 0/1 (IP 는 app_state_get_ip)
 extern lv_subject_t ui_subj_wifi_scan;  // int: 스캔 완료 카운터 → app_state_get_wifi_scan()
-extern lv_subject_t ui_subj_airport;    // int: 공항 변경 카운터 → ui_airport_code()
+extern lv_subject_t ui_subj_airport;    // int: 공항 변경 카운터 → ui_airport_code(), app_state_get_airport()
+extern lv_subject_t ui_subj_aircraft;   // int: 항공기 스냅샷 교체 카운터 → app_state_aircraft_lock()
+extern lv_subject_t ui_subj_api;        // int: API 상태 변경 카운터 → app_state_get_api_status()
 
 // ---- theme / 공통 ----
 void      ui_fonts_init(void);                          // 한글 TTF 로드 (LVGL lock 안에서)
@@ -56,6 +58,10 @@ void      ui_free_user_data_on_delete(lv_obj_t *obj);   // obj 삭제 시 user_d
 
 // ---- 상태 ----
 const char *ui_airport_code(void);                      // 현재 공항 코드 (설정값)
+// 상태 표시줄 공항 표시용: "RKSI 인천국제공항" (공항 정보가 아직 없거나 다른 공항이면 코드만)
+void      ui_airport_title(char *out, size_t size);
+// API 상태를 한 줄로 (예: "갱신 3초 전", "API 키 확인"). 정상이고 데이터가 없으면 빈 문자열
+void      ui_api_status_text(char *out, size_t size, bool *is_error);
 // 저장된 설정 중 바로 적용할 수 있는 것(공항)을 반영한다. 언어는 ui_set_language.
 void      ui_settings_applied(const app_settings_t *s);
 

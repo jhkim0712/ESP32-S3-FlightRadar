@@ -10,7 +10,7 @@
 
 ## 진행 상황
 - [x] 1단계 정리: 기반 프로젝트의 사진/날씨/주가/음악 기능 삭제, 이벤트·설정·Kconfig 정리, 빈 레이더 화면 + 상태 표시줄 + 설정 화면 + 웹 설정
-- [ ] 2단계 FR24 클라이언트 (공항 조회, bounds 폴링, 오류 코드 처리, 파서 테스트)
+- [x] 2단계 FR24 클라이언트 (공항 조회·캐시, bounds 폴링, 오류 코드 처리, 사용량, 파서 테스트)
 - [ ] 3단계 지도 (Web Mercator 좌표 변환, SD 카드 타일, 드래그·줌)
 - [ ] 4단계 항공기 레이어 (아이콘 회전·색상, 1초 외삽, 항적)
 - [ ] 5단계 상호작용 (공항 입력 화면, 최근 공항, 상세 패널)
@@ -44,11 +44,12 @@ components/
   app_core/      공유 상태 모델 + 앱 이벤트
   storage/       LittleFS, NVS 설정, FR24 토큰
   net/           Wi-Fi, SNTP, HTTPS 헬퍼
-  services/      net_worker (FR24 조회, OTA 확인 - HTTPS 직렬 처리)
+  services/      fr24_client/fr24_parse (FR24 API), net_worker (조회·폴링·OTA 확인 - HTTPS 직렬 처리)
   ota/           GitHub Release OTA
   ui/            LVGL 화면 (레이더, 설정, 상태 표시줄)
   web/           웹 설정 페이지 (HTTP 서버, REST API, mDNS)
 docs/            설계 문서
+test/            파서 단위 테스트 앱 (IDF Unity) + FR24 응답 예시
 tools/           make_fonts.py (한글 폰트 서브셋)
 ```
 

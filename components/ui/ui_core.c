@@ -13,6 +13,7 @@
 #include "ui_internal.h"
 
 #include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include "app_state.h"
@@ -28,6 +29,8 @@ lv_subject_t ui_subj_time;
 lv_subject_t ui_subj_wifi;
 lv_subject_t ui_subj_wifi_scan;
 lv_subject_t ui_subj_airport;
+lv_subject_t ui_subj_aircraft;
+lv_subject_t ui_subj_api;
 
 static lv_display_t *s_disp;
 static ui_rotation_t s_rotation;
@@ -49,6 +52,8 @@ static void subjects_init(void)
     lv_subject_init_int(&ui_subj_wifi, 0);
     lv_subject_init_int(&ui_subj_wifi_scan, 0);
     lv_subject_init_int(&ui_subj_airport, 0);
+    lv_subject_init_int(&ui_subj_aircraft, 0);
+    lv_subject_init_int(&ui_subj_api, 0);
 }
 
 static void bump(lv_subject_t *s)
@@ -61,6 +66,52 @@ void ui_settings_applied(const app_settings_t *s)
     if (strcmp(s_airport, s->airport_code) != 0) {
         strlcpy(s_airport, s->airport_code, sizeof(s_airport));
         bump(&ui_subj_airport);
+    }
+}
+
+void ui_airport_title(char *out, size_t size)
+{
+    airport_t *a = lv_malloc(sizeof(airport_t));
+    if (a) {
+        app_state_get_airport(a);
+    }
+    if (a && a->valid && (strcmp(a->icao, s_airport) == 0 || strcmp(a->iata, s_airport) == 0)) {
+        snprintf(out, size, "%s %s", a->icao[0] ? a->icao : a->iata, a->name);
+    } else {
+        strlcpy(out, s_airport, size);
+    }
+    lv_free(a);
+}
+
+void ui_api_status_text(char *out, size_t size, bool *is_error)
+{
+    api_status_t st;
+    app_state_get_api_status(&st);
+    *is_error = true;
+    switch (st.state) {
+    case FR24_STATE_NO_TOKEN:          strlcpy(out, TR("Set API key", "API 키 없음"), size); return;
+    case FR24_STATE_BAD_TOKEN:         strlcpy(out, TR("Check API key", "API 키 확인"), size); return;
+    case FR24_STATE_NO_CREDITS:        strlcpy(out, TR("Out of credits", "크레딧 소진"), size); return;
+    case FR24_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
+    case FR24_STATE_BAD_REQUEST:       snprintf(out, size, TR("API error %d", "API 오류 %d"), st.last_http); return;
+    case FR24_STATE_RATE_LIMITED:      snprintf(out, size, TR("Rate limited, %ds", "요청 한도 초과, %d초"), st.retry_in_s); return;
+    default: break;
+    }
+    *is_error = st.stale;
+    time_t now = time(NULL);
+    if (st.last_ok_at > 0 && now >= st.last_ok_at) {
+        long ago = (long)(now - st.last_ok_at);
+        if (ago < 120) {
+            snprintf(out, size, TR("%s%lds ago", "%s갱신 %ld초 전"), st.stale ? TR("Stale, ", "오래됨, ") : "", ago);
+        } else {
+            snprintf(out, size, TR("%s%ldm ago", "%s갱신 %ld분 전"), st.stale ? TR("Stale, ", "오래됨, ") : "", ago / 60);
+        }
+    } else if (st.state == FR24_STATE_SERVER_ERROR || st.state == FR24_STATE_NET_ERROR ||
+               st.state == FR24_STATE_PARSE_ERROR) {
+        *is_error = true;
+        strlcpy(out, TR("API unreachable", "API 연결 실패"), size);
+    } else {
+        out[0] = '\0';
     }
 }
 
@@ -106,6 +157,18 @@ static void apply_event(void *p)
     case APP_EVT_OTA_PROGRESS:      ui_ota_popup_progress(*(const int *)data); break;
     case APP_EVT_OTA_DONE:          ui_ota_popup_done(*(const esp_err_t *)data); break;
     case APP_EVT_SETTINGS_CHANGED:  apply_web_settings(); break;
+    case APP_EVT_AIRPORT_UPDATED: {
+        // 기기에서 고른 공항은 net_worker 가 조회에 성공한 뒤 설정에 저장한다 → 저장된 코드를 다시 읽는다
+        app_settings_t s;
+        if (settings_load(&s) == ESP_OK) {
+            ui_settings_applied(&s);
+        }
+        bump(&ui_subj_airport);
+        break;
+    }
+    case APP_EVT_AIRPORT_ERROR:     bump(&ui_subj_api); break;
+    case APP_EVT_AIRCRAFT_UPDATED:  bump(&ui_subj_aircraft); break;
+    case APP_EVT_API_STATUS:        bump(&ui_subj_api); break;
     default: break;
     }
     lv_free(msg);
@@ -120,7 +183,11 @@ static void on_app_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     case APP_EVT_WIFI_CONNECTED:
     case APP_EVT_WIFI_DISCONNECTED:
     case APP_EVT_WIFI_SCAN_DONE:
-    case APP_EVT_TIME_SYNCED:       break;
+    case APP_EVT_TIME_SYNCED:
+    case APP_EVT_AIRPORT_UPDATED:
+    case APP_EVT_AIRPORT_ERROR:
+    case APP_EVT_AIRCRAFT_UPDATED:
+    case APP_EVT_API_STATUS:        break;
     case APP_EVT_OTA_AVAILABLE:     size = sizeof(ota_release_t); break;
     case APP_EVT_OTA_PROGRESS:      size = sizeof(int); break;
     case APP_EVT_OTA_DONE:          size = sizeof(esp_err_t); break;
