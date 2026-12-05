@@ -1,0 +1,135 @@
+# NOTE: keep ASCII-only (kconfgen uses the system locale on Windows).
+menu "Smart Display Configuration"
+
+    menu "Wi-Fi"
+        config APP_WIFI_SSID
+            string "Default Wi-Fi SSID"
+            default ""
+            help
+                Development default. Leave empty to enter it on the on-screen
+                Wi-Fi settings page; the value saved in NVS takes precedence.
+
+        config APP_WIFI_PASSWORD
+            string "Default Wi-Fi password"
+            default ""
+    endmenu
+
+    menu "Time (NTP)"
+        config APP_NTP_SERVER_1
+            string "NTP server 1"
+            default "kr.pool.ntp.org"
+        config APP_NTP_SERVER_2
+            string "NTP server 2"
+            default "time.google.com"
+        config APP_TZ
+            string "POSIX TZ string"
+            default "KST-9"
+            help
+                Korea Standard Time (UTC+9). POSIX TZ uses the inverted sign, hence KST-9.
+    endmenu
+
+    menu "Weather (Open-Meteo)"
+        config APP_WEATHER_LAT
+            string "Latitude"
+            default "37.5665"
+        config APP_WEATHER_LON
+            string "Longitude"
+            default "126.9780"
+        config APP_WEATHER_CITY
+            string "City label"
+            default "Seoul"
+            help
+                Shown in the weather card when Open-Meteo is used.
+        config APP_OWM_API_KEY
+            string "OpenWeatherMap API key (empty = Open-Meteo)"
+            default ""
+            help
+                Default only - it can be changed in the device settings page or
+                the web settings page. Get a free key at openweathermap.org.
+        config APP_OWM_CITY
+            string "OpenWeatherMap city (ID or name)"
+            default ""
+            help
+                City ID (e.g. 1835848 = Seoul) or "name,country" (e.g. Seoul,KR).
+                Empty: use the latitude/longitude above.
+        config APP_WEATHER_REFRESH_MIN
+            int "Refresh interval (minutes)"
+            range 5 180
+            default 15
+    endmenu
+
+    menu "Stocks"
+        choice APP_STOCK_PROVIDER
+            prompt "Quote provider"
+            default APP_STOCK_PROVIDER_YAHOO
+            config APP_STOCK_PROVIDER_YAHOO
+                bool "Yahoo Finance (unofficial v8 chart API, no key)"
+            config APP_STOCK_PROVIDER_ALPHAVANTAGE
+                bool "Alpha Vantage (free tier: 25 req/day)"
+        endchoice
+
+        config APP_STOCK_API_KEY
+            string "API key (Alpha Vantage)"
+            depends on APP_STOCK_PROVIDER_ALPHAVANTAGE
+            default ""
+
+        config APP_STOCK_SYMBOLS
+            string "Symbols (comma separated)"
+            default "AAPL,NVDA,^KS11,005930.KS"
+            help
+                Yahoo symbols. ^KS11 = KOSPI, ^KQ11 = KOSDAQ, 005930.KS = Samsung Electronics.
+
+        config APP_STOCK_REFRESH_SEC
+            int "Refresh interval (seconds)"
+            range 30 3600
+            default 60
+    endmenu
+
+    menu "Music remote (BLE)"
+        config APP_BLE_MEDIA
+            bool "Enable BLE music remote (iOS AMS / Android media keys)"
+            depends on BT_NIMBLE_ENABLED
+            default n
+            help
+                Disabled by default because Bluetooth needs a lot of internal RAM
+                next to the RGB LCD bounce buffers, Wi-Fi and TLS.
+                To enable: set CONFIG_BT_ENABLED=y, CONFIG_BT_NIMBLE_ENABLED=y and
+                the NimBLE options listed (commented) in sdkconfig.defaults, then
+                enable this option. When disabled, the music card/page, the
+                Bluetooth settings section and the status bar BT icon are hidden.
+    endmenu
+
+    menu "Photo Frame"
+        config APP_PHOTO_DIR
+            string "Photo directory on SD card"
+            default "/sdcard/photos"
+        config APP_PHOTO_INTERVAL_SEC
+            int "Slideshow interval (seconds)"
+            range 3 3600
+            default 10
+        config APP_FEED_SYNC_MIN
+            int "Photo feed (RSS) sync interval (minutes)"
+            range 10 1440
+            default 60
+            help
+                Feeds are added in the web settings page (Photos tab). Images are
+                mirrored to <photo dir>/feeds/<feed hash>/ on the SD card.
+    endmenu
+
+    menu "OTA (GitHub Releases)"
+        config APP_OTA_GITHUB_OWNER
+            string "GitHub owner"
+            default "jhkim0712"
+        config APP_OTA_GITHUB_REPO
+            string "GitHub repository"
+            default "ESP32-S3-Touch-LCD-7"
+        config APP_OTA_ASSET_NAME
+            string "Release asset file name"
+            default "smart_display.bin"
+        config APP_OTA_CHECK_INTERVAL_H
+            int "Check interval (hours)"
+            range 1 168
+            default 6
+    endmenu
+
+endmenu
