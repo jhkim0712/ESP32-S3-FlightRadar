@@ -8,6 +8,7 @@
 #include "esp_err.h"
 #include "app_storage.h"
 #include "ota.h"
+#include "tile_cache.h"
 
 #define UI_STATUS_BAR_H     48
 #define UI_GAP              12
@@ -72,6 +73,10 @@ void      ui_settings_open(void);
 bool      ui_settings_is_open(void);
 ui_rotation_t ui_active_rotation(void);                 // 이번 부팅에 적용된 회전
 void      ui_status_bar_create(void);
+void      ui_status_notice(const char *text, uint32_t ms);  // 상태 표시줄에 ms 동안 알림 (API 상태 대신)
+// 지도 뷰 (map_view.c): parent 안에 w x h 지도를 만든다. 지도 중심·줌은 화면을 다시 만들어도 유지된다.
+lv_obj_t *ui_map_create(lv_obj_t *parent, int32_t w, int32_t h);
+void      ui_map_tile_ready(const tile_ready_t *r);     // APP_EVT_TILE_READY
 void      ui_ota_popup_show(const ota_release_t *rel);
 void      ui_ota_popup_progress(int percent);
 void      ui_ota_popup_done(esp_err_t result);

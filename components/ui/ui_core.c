@@ -89,11 +89,11 @@ void ui_api_status_text(char *out, size_t size, bool *is_error)
     app_state_get_api_status(&st);
     *is_error = true;
     switch (st.state) {
-    case FEED_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
-    case FEED_STATE_NO_AIRPORT_DB:     strlcpy(out, TR("No airport table", "공항 표 파일 없음"), size); return;
-    case FEED_STATE_BAD_REQUEST:       snprintf(out, size, TR("Data error %d", "데이터 요청 오류 %d"), st.last_http); return;
-    case FEED_STATE_RATE_LIMITED:      snprintf(out, size, TR("Rate limited, %ds", "요청 한도 초과, %d초"), st.retry_in_s); return;
-    case FEED_STATE_DENIED:            snprintf(out, size, TR("Access denied, %ds", "접근 거부, %d초"), st.retry_in_s); return;
+    case API_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
+    case API_STATE_NO_AIRPORT_DB:     strlcpy(out, TR("No airport table", "공항 표 파일 없음"), size); return;
+    case API_STATE_BAD_REQUEST:       snprintf(out, size, TR("Data error %d", "데이터 요청 오류 %d"), st.last_http); return;
+    case API_STATE_RATE_LIMITED:      snprintf(out, size, TR("Rate limited, %ds", "요청 한도 초과, %d초"), st.retry_in_s); return;
+    case API_STATE_DENIED:            snprintf(out, size, TR("Access denied, %ds", "접근 거부, %d초"), st.retry_in_s); return;
     default: break;
     }
     *is_error = st.stale;
@@ -105,8 +105,8 @@ void ui_api_status_text(char *out, size_t size, bool *is_error)
         } else {
             snprintf(out, size, TR("%s%ldm ago", "%s갱신 %ld분 전"), st.stale ? TR("Stale, ", "오래됨, ") : "", ago / 60);
         }
-    } else if (st.state == FEED_STATE_SERVER_ERROR || st.state == FEED_STATE_NET_ERROR ||
-               st.state == FEED_STATE_PARSE_ERROR) {
+    } else if (st.state == API_STATE_SERVER_ERROR || st.state == API_STATE_NET_ERROR ||
+               st.state == API_STATE_PARSE_ERROR) {
         *is_error = true;
         strlcpy(out, TR("Data unreachable", "데이터 연결 실패"), size);
     } else {
@@ -168,6 +168,7 @@ static void apply_event(void *p)
     case APP_EVT_AIRPORT_ERROR:     bump(&ui_subj_api); break;
     case APP_EVT_AIRCRAFT_UPDATED:  bump(&ui_subj_aircraft); break;
     case APP_EVT_API_STATUS:        bump(&ui_subj_api); break;
+    case APP_EVT_TILE_READY:        ui_map_tile_ready((const tile_ready_t *)data); break;
     default: break;
     }
     lv_free(msg);
@@ -187,6 +188,7 @@ static void on_app_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     case APP_EVT_AIRPORT_ERROR:
     case APP_EVT_AIRCRAFT_UPDATED:
     case APP_EVT_API_STATUS:        break;
+    case APP_EVT_TILE_READY:        size = sizeof(tile_ready_t); break;
     case APP_EVT_OTA_AVAILABLE:     size = sizeof(ota_release_t); break;
     case APP_EVT_OTA_PROGRESS:      size = sizeof(int); break;
     case APP_EVT_OTA_DONE:          size = sizeof(esp_err_t); break;

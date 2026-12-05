@@ -23,13 +23,13 @@ ESP32-S3-FlightRadar/
 │   ├── storage/    ✅ LittleFS(/storage: 폰트, 공항 표), NVS 설정, 웹 PIN
 │   ├── net/        ✅ Wi-Fi(자동 재연결), SNTP(KST), HTTPS GET → PSRAM 버퍼
 │   ├── services/   ✅ net_worker (공항 조회, 항공기 폴링, 오류 처리, OTA), adsb_client, adsb_parse, airport_db
-│   ├── map/        ✅ geo(좌표 변환), tile_cache(LRU), tile_loader(SD 읽기 태스크)  ⏳ 지도 화면
+│   ├── map/        ✅ geo(좌표 변환), tile_cache(LRU), tile_loader(SD 읽기 태스크)
 │   ├── ota/        ✅ GitHub Releases OTA + 롤백
-│   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 빈 레이더 화면, 설정 화면, OTA 팝업
-│   │               ⏳ 지도, 항공기 레이어, 상세 패널, 공항 입력 화면
+│   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 레이더 화면 + 지도(map_view: 타일·격자·공항·활주로·축척·드래그·줌), 설정 화면, OTA 팝업
+│   │               ⏳ 항공기 레이어, 상세 패널, 공항 입력 화면
 │   └── web/        ✅ 웹 설정 (http://flight-radar.local, PIN 인증, REST API)
 ├── assets/fonts/   # LittleFS 이미지로 굽는 한글 TTF (Noto Sans KR 서브셋)
-├── tools/          # make_fonts.py, make_airports.py  ⏳ make_tiles.py
+├── tools/          # make_fonts.py, make_airports.py, make_tiles.py
 ├── test/           # 순수 로직 단위 테스트 앱 (IDF Unity) + fixtures/ (ADS-B 응답, 공항 표 예시)
 └── docs/
 ```
@@ -38,7 +38,7 @@ ESP32-S3-FlightRadar/
 
 ```
 main ──► ui ──► board
-          │ ├─► map (geo, tile_cache, tile_loader)        ⏳
+          │ ├─► map (geo, tile_cache, tile_loader)
           │ └─► app_core ◄── services (adsb_client, airport_db, net_worker) ──► map(geo)
           │                       │
           └──────────────────────►net ◄── ota
@@ -59,11 +59,11 @@ web ──► app_core, storage, net, ota, board
 | | `APP_EVT_TIME_SYNCED` | — | ✅ |
 | | `APP_EVT_AIRPORT_UPDATED` / `APP_EVT_AIRPORT_ERROR` | — / int `airport_db_result_t` | ✅ |
 | | `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS` | — (`app_state` 에서 읽음) | ✅ |
-| | `APP_EVT_TILE_READY` | z/x/y | ⏳ 3단계 |
+| | `APP_EVT_TILE_READY` | `tile_ready_t` (z/x/y, 찾았는지) | ✅ |
 | | `APP_EVT_OTA_AVAILABLE` / `_PROGRESS` / `_DONE` | `ota_release_t` / int / `esp_err_t` | ✅ |
 | UI → 서비스 | `APP_EVT_REQ_SET_AIRPORT` | `char[5]` 공항 코드 (조회 성공 뒤 설정에 저장) | ✅ net_worker, ⏳ 화면(5단계) |
-| | `APP_EVT_REQ_VIEW_CHANGED` | `geo_bounds_t` | ✅ net_worker, ⏳ 지도(3단계) |
-| | `APP_EVT_REQ_TILES` | 타일 목록 | ⏳ 3단계 |
+| | `APP_EVT_REQ_VIEW_CHANGED` | `geo_bounds_t` (화면 +10%, 이동이 멈추고 500ms 뒤 1회) | ✅ |
+| | `APP_EVT_REQ_TILES` | `tile_request_t` (가운데부터, 최신 요청이 이전 요청을 대체) | ✅ |
 | | `APP_EVT_REQ_REFRESH`, `APP_EVT_REQ_WIFI_SCAN` | — | ✅ |
 | | `APP_EVT_REQ_OTA_START` / `_CHECK` | — | ✅ |
 | | `APP_EVT_SETTINGS_CHANGED` | `app_settings_src_t` (웹이면 UI 가 언어·공항 반영) | ✅ |
@@ -75,7 +75,7 @@ web ──► app_core, storage, net, ota, board
 | Wi-Fi/lwIP (시스템) | 0 | | | |
 | `net_worker` | 0 | 5 | 10KB 내부 RAM | ADS-B·OTA HTTPS 직렬 처리, 공항 표 조회 |
 | `lvgl` (esp_lvgl_port) | 1 | 4 | 12KB 내부 RAM | 렌더링 (Tiny TTF 가 flash 를 읽으므로 PSRAM 스택 불가) |
-| `tile_loader` ⏳ | 1 | 2 | 4KB | SD → PSRAM 타일 |
+| `tile_loader` | 1 | 2 | 4KB | SD → PSRAM 타일 |
 | `httpd` | 0 | 5 | 6KB | 웹 설정 (NVS 쓰기) |
 | `mdns` | 0 | 1 | PSRAM | |
 
@@ -125,7 +125,7 @@ web ──► app_core, storage, net, ota, board
    가까운 순으로 `max_aircraft` 대를 `app_state` 더블 버퍼(PSRAM)에 쓴 뒤 `APP_EVT_AIRCRAFT_UPDATED` 를 보냅니다.
 3. **OTA 확인**: `CONFIG_APP_OTA_CHECK_INTERVAL_H` 마다.
 
-| 응답 | 상태 (`feed_state_t`) | 동작 |
+| 응답 | 상태 (`api_state_t`) | 동작 |
 |---|---|---|
 | 400 / 404 | `BAD_REQUEST` | 재시도 안 함. 설정 또는 지도 영역이 바뀌면 재개 (adsb.fi 는 4xx 반복 시 IP 차단) |
 | 401 / 403 | `DENIED` | 10초부터 두 배씩, 최대 5분 뒤 재시도 |

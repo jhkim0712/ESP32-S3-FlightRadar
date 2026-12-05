@@ -12,7 +12,7 @@
 | 항공기 위치 (기본) | [adsb.fi open data](https://github.com/adsbfi/opendata) | **개인·비상업 용도만**, 1초에 1회 이하, 출처(adsb.fi)와 홈페이지 링크 표기 필수. 지도 화면에 항상 표시합니다 |
 | 항공기 위치 (대체) | [adsb.lol](https://adsb.lol) | 현재 키 없음, 요청 한도는 서버 부하에 따라 달라짐 |
 | 공항·활주로 | [OurAirports](https://ourairports.com/data/) | 퍼블릭 도메인 |
-| 지도 타일 | `tools/make_tiles.py` 로 받은 제공자 | 제공자 약관과 저작권 표기를 따릅니다 (3단계) |
+| 지도 타일 | 사용자가 고른 제공자 (`tools/make_tiles.py`) | 사전 다운로드를 허용하는 제공자·요금제만. 약관과 저작권 표기를 따르며, 표기는 지도 화면에 항상 표시합니다 |
 
 Flightradar24 공식 API 는 유료 구독이 필요해(피더용 무료 API 없음) 사용하지 않습니다.
 출발/도착 공항(노선)은 공개 ADS-B 데이터에 없어 표시하지 않습니다.
@@ -23,7 +23,7 @@ Flightradar24 공식 API 는 유료 구독이 필요해(피더용 무료 API 없
 ## 진행 상황
 - [x] 1단계 정리: 기반 프로젝트의 사진/날씨/주가/음악 기능 삭제, 이벤트·설정·Kconfig 정리, 빈 레이더 화면 + 상태 표시줄 + 설정 화면 + 웹 설정
 - [x] 2단계 데이터 클라이언트 (공개 ADS-B API 폴링, OurAirports 공항 표, 오류 코드 처리, 파서 테스트)
-- [ ] 3단계 지도 (Web Mercator 좌표 변환, SD 카드 타일, 드래그·줌)
+- [x] 3단계 지도 (Web Mercator 좌표 변환, SD 카드 타일, 드래그·줌, 공항·활주로 표시, 축척 막대)
 - [ ] 4단계 항공기 레이어 (아이콘 회전·색상, 1초 외삽, 항적)
 - [ ] 5단계 상호작용 (공항 입력 화면, 최근 공항, 상세 패널)
 - [ ] 6단계 폴링 제어(설정 화면·화면 꺼짐 시 중지) + 웹 설정 상태 표시
@@ -62,7 +62,7 @@ components/
   web/           웹 설정 페이지 (HTTP 서버, REST API, mDNS)
 docs/            설계 문서
 test/            파서·좌표 단위 테스트 앱 (IDF Unity) + 응답·공항 표 예시
-tools/           make_fonts.py (한글 폰트 서브셋), make_airports.py (공항 표)
+tools/           make_fonts.py (한글 폰트 서브셋), make_airports.py (공항 표), make_tiles.py (지도 타일)
 ```
 
 ## 공항 표 (LittleFS)
@@ -71,6 +71,29 @@ tools/           make_fonts.py (한글 폰트 서브셋), make_airports.py (공�
 ```powershell
 C:\Espressif\tools\python\v6.1.1\venv\Scripts\python.exe tools\make_airports.py   # 표준 라이브러리만 사용
 ```
+
+## 지도 타일 (SD 카드)
+지도는 PC 에서 미리 받아 RGB565 raw 로 변환한 타일을 SD 카드(FAT32)의 `/tiles/{z}/{x}/{y}.bin` 에서 읽습니다.
+타일이 없는 곳은 회색 격자와 위경도선만 그립니다. 타일 제공자는 직접 고르되 **오프라인 저장(사전 다운로드)을 허용하는
+제공자와 요금제**를 써야 합니다. OpenStreetMap 공식 타일 서버(`tile.openstreetmap.org`)는
+[사용 정책](https://operations.osmfoundation.org/policies/tiles/)상 대량 다운로드가 금지되어 스크립트가 거부합니다.
+항공기 아이콘이 잘 보이도록 어두운 스타일을 권장합니다.
+```powershell
+pip install pillow
+$env:TILE_API_KEY = "..."      # 명령 기록에 키를 남기지 않도록 환경 변수로
+python tools\make_tiles.py RKSI --dry-run --out F:\tiles                       # 장수와 용량만 확인
+python tools\make_tiles.py RKSI --zoom 6-12 --radius-km 150 --out F:\tiles `
+    --url "https://<provider>/<style>/{z}/{x}/{y}.png?key={key}" `
+    --attribution "<제공자가 요구하는 저작권 문구>"
+```
+- 결과: `F:\tiles\{z}\{x}\{y}.bin` (256x256x2 = 131,072 바이트) 과 `attribution.txt`. `F:\tiles` 를 SD 카드 루트의 `tiles` 폴더로 둡니다.
+- `attribution.txt` 첫 줄이 지도 오른쪽 아래에 항공기 데이터 출처와 함께 표시됩니다 (없으면 menuconfig 의 `APP_MAP_ATTRIBUTION`).
+- RKSI 기준 줌 6–12, 반경 150 km 는 약 2,200장, 270MB 입니다. 이미 받은 타일은 건너뛰므로 중단 후 다시 실행하면 이어 받습니다.
+- `--brightness`, `--saturation`, `--contrast` 로 밝기·채도를 조절할 수 있고, 요청 간격은 `--delay`(기본 0.2초)입니다.
+- 공항 표에 없는 곳은 `--lat --lon` 으로 중심을 줍니다.
+
+지도 조작: 드래그로 이동, 두 번 탭 또는 [+]/[-] 로 줌(6–12), 과녁 버튼으로 공항 중심 복귀.
+FPS 를 확인하려면 menuconfig 에서 `CONFIG_LV_USE_SYSMON` 을 잠시 켭니다.
 
 ## 폰트 (LittleFS)
 `assets/` 폴더는 빌드 때 LittleFS 이미지로 만들어져 `idf.py flash` 로 함께 기록됩니다 (storage 파티션을 덮어씀).

@@ -5,6 +5,7 @@
 
 #include "ui_internal.h"
 
+#include <string.h>
 #include <time.h>
 
 static void wifi_cb(lv_observer_t *o, lv_subject_t *s)
@@ -21,9 +22,25 @@ static void airport_cb(lv_observer_t *o, lv_subject_t *s)
 }
 
 // ui_subj_api 와 ui_subj_time 두 subject 에 붙는다 ("n초 전" 은 매초 바뀜)
+static char     s_notice[48];
+static uint32_t s_notice_until;
+
+void ui_status_notice(const char *text, uint32_t ms)
+{
+    strlcpy(s_notice, text, sizeof(s_notice));
+    s_notice_until = lv_tick_get() + ms;
+    lv_subject_notify(&ui_subj_api);
+}
+
 static void api_cb(lv_observer_t *o, lv_subject_t *s)
 {
     lv_obj_t *label = lv_observer_get_target_obj(o);
+    if (s_notice[0] && (int32_t)(s_notice_until - lv_tick_get()) > 0) {
+        lv_label_set_text(label, s_notice);   // 잠깐 보여 주는 알림이 상태 문구보다 우선
+        lv_obj_set_style_text_color(label, UI_COLOR_WARM, 0);
+        return;
+    }
+    s_notice[0] = '\0';
     char buf[48];
     bool err = false;
     ui_api_status_text(buf, sizeof(buf), &err);

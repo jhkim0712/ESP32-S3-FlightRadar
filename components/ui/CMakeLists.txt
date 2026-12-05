@@ -1,9 +1,9 @@
 idf_component_register(
-    SRCS "ui_core.c" "ui_theme.c" "lv_mem_psram.c" "status_bar.c" "popup_ota.c"
+    SRCS "ui_core.c" "ui_theme.c" "lv_mem_psram.c" "status_bar.c" "popup_ota.c" "map_view.c"
          "pages/page_radar.c" "pages/page_settings.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
-    REQUIRES board app_core storage ota lvgl esp_lvgl_port
+    REQUIRES board app_core storage ota map lvgl esp_lvgl_port
     PRIV_REQUIRES esp_app_format
 )
 

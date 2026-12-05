@@ -183,7 +183,7 @@ static void load_airport(worker_t *w, const char *code, bool from_request)
         int reason = (int)res;
         app_event_post(APP_EVT_AIRPORT_ERROR, &reason, sizeof(reason));
         if (!from_request || !w->airport.valid) {
-            w->st.state = res == AIRPORT_DB_NO_FILE ? FEED_STATE_NO_AIRPORT_DB : FEED_STATE_AIRPORT_NOT_FOUND;
+            w->st.state = res == AIRPORT_DB_NO_FILE ? API_STATE_NO_AIRPORT_DB : API_STATE_AIRPORT_NOT_FOUND;
             publish_status(w);
         }
         free(a);
@@ -202,8 +202,8 @@ static void load_airport(worker_t *w, const char *code, bool from_request)
     w->has_view = false;   // 새 공항: 지도가 새 영역을 알려 줄 때까지 기본 영역
     app_state_set_airport(a);
     free(a);
-    if (w->st.state == FEED_STATE_AIRPORT_NOT_FOUND || w->st.state == FEED_STATE_NO_AIRPORT_DB) {
-        w->st.state = FEED_STATE_IDLE;
+    if (w->st.state == API_STATE_AIRPORT_NOT_FOUND || w->st.state == API_STATE_NO_AIRPORT_DB) {
+        w->st.state = API_STATE_IDLE;
         publish_status(w);
     }
     resume(w);
@@ -236,17 +236,17 @@ static void poll_aircraft(worker_t *w)
     if (err != ESP_OK) {
         w->st.stale = w->st.last_ok_at != 0;
         if (http == 400 || http == 404 || err == ESP_ERR_INVALID_ARG) {
-            w->st.state = FEED_STATE_BAD_REQUEST;
+            w->st.state = API_STATE_BAD_REQUEST;
             w->halted = true;
             w->next_poll = NEVER;
             w->st.retry_in_s = 0;
             ESP_LOGW(TAG, "request rejected (HTTP %d): waiting for a settings or view change", http);
         } else {
-            w->st.state = http == 429                ? FEED_STATE_RATE_LIMITED
-                        : http == 401 || http == 403 ? FEED_STATE_DENIED
-                        : http >= 500                ? FEED_STATE_SERVER_ERROR
-                        : err == ESP_ERR_INVALID_RESPONSE ? FEED_STATE_PARSE_ERROR
-                                                     : FEED_STATE_NET_ERROR;
+            w->st.state = http == 429                ? API_STATE_RATE_LIMITED
+                        : http == 401 || http == 403 ? API_STATE_DENIED
+                        : http >= 500                ? API_STATE_SERVER_ERROR
+                        : err == ESP_ERR_INVALID_RESPONSE ? API_STATE_PARSE_ERROR
+                                                     : API_STATE_NET_ERROR;
             next_backoff(w);
             int64_t wait = w->backoff_s * 1000LL;
             if (http != 429 && wait < poll_ms) {
@@ -261,7 +261,7 @@ static void poll_aircraft(worker_t *w)
         return;
     }
     app_state_aircraft_publish();
-    w->st.state = FEED_STATE_OK;
+    w->st.state = API_STATE_OK;
     w->st.last_ok_at = snap->fetched_at;
     w->st.stale = false;
     w->st.retry_in_s = 0;
@@ -360,7 +360,7 @@ static void worker(void *arg)
         }
 
         if (!wifi_mgr_is_connected()) {
-            if (w->st.state == FEED_STATE_OK && !w->st.stale) {
+            if (w->st.state == API_STATE_OK && !w->st.stale) {
                 w->st.stale = true;
                 publish_status(w);
             }

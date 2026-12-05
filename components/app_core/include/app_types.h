@@ -66,20 +66,20 @@ typedef struct {
 
 // 항공기 데이터 소스 상태 (상태 표시줄·웹 상태 표시용)
 typedef enum {
-    FEED_STATE_IDLE = 0,            // 아직 요청 안 함 (Wi-Fi·공항 대기 등)
-    FEED_STATE_OK,
-    FEED_STATE_RATE_LIMITED,        // 429 → 지수 백오프
-    FEED_STATE_DENIED,              // 401/403 → 백오프 (제공자가 키를 요구하게 되었거나 차단됨)
-    FEED_STATE_BAD_REQUEST,         // 400/404 → 재시도 안 함 (설정/영역 변경 시 재개)
-    FEED_STATE_SERVER_ERROR,        // 5xx → 백오프
-    FEED_STATE_NET_ERROR,           // 통신 오류 → 백오프
-    FEED_STATE_PARSE_ERROR,         // 응답 JSON 오류 → 백오프
-    FEED_STATE_AIRPORT_NOT_FOUND,   // 공항 표에 없는 코드
-    FEED_STATE_NO_AIRPORT_DB,       // 공항 표 파일(LittleFS)이 없음
-} feed_state_t;
+    API_STATE_IDLE = 0,            // 아직 요청 안 함 (Wi-Fi·공항 대기 등)
+    API_STATE_OK,
+    API_STATE_RATE_LIMITED,        // 429 → 지수 백오프
+    API_STATE_DENIED,              // 401/403 → 백오프 (제공자가 키를 요구하게 되었거나 차단됨)
+    API_STATE_BAD_REQUEST,         // 400/404 → 재시도 안 함 (설정/영역 변경 시 재개)
+    API_STATE_SERVER_ERROR,        // 5xx → 백오프
+    API_STATE_NET_ERROR,           // 통신 오류 → 백오프
+    API_STATE_PARSE_ERROR,         // 응답 JSON 오류 → 백오프
+    API_STATE_AIRPORT_NOT_FOUND,   // 공항 표에 없는 코드
+    API_STATE_NO_AIRPORT_DB,       // 공항 표 파일(LittleFS)이 없음
+} api_state_t;
 
 typedef struct {
-    feed_state_t state;
+    api_state_t state;
     int          source;             // data_source_t
     int          last_http;          // 마지막 HTTP 상태 (0 = 통신 오류)
     time_t       last_attempt_at;    // 마지막 요청 시각 (UTC)

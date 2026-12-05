@@ -201,28 +201,28 @@ static esp_err_t get_status(httpd_req_t *req)
 
     // 항공기 데이터 소스 상태
     static const char *const STATES[] = {
-        [FEED_STATE_IDLE] = "idle", [FEED_STATE_OK] = "ok", [FEED_STATE_RATE_LIMITED] = "rate_limited",
-        [FEED_STATE_DENIED] = "denied", [FEED_STATE_BAD_REQUEST] = "bad_request",
-        [FEED_STATE_SERVER_ERROR] = "server_error", [FEED_STATE_NET_ERROR] = "net_error",
-        [FEED_STATE_PARSE_ERROR] = "parse_error", [FEED_STATE_AIRPORT_NOT_FOUND] = "airport_not_found",
-        [FEED_STATE_NO_AIRPORT_DB] = "no_airport_db",
+        [API_STATE_IDLE] = "idle", [API_STATE_OK] = "ok", [API_STATE_RATE_LIMITED] = "rate_limited",
+        [API_STATE_DENIED] = "denied", [API_STATE_BAD_REQUEST] = "bad_request",
+        [API_STATE_SERVER_ERROR] = "server_error", [API_STATE_NET_ERROR] = "net_error",
+        [API_STATE_PARSE_ERROR] = "parse_error", [API_STATE_AIRPORT_NOT_FOUND] = "airport_not_found",
+        [API_STATE_NO_AIRPORT_DB] = "no_airport_db",
     };
     api_status_t st;
     app_state_get_api_status(&st);
-    cJSON *feed = cJSON_AddObjectToObject(root, "feed");
-    cJSON_AddStringToObject(feed, "airport", s.airport_code);
-    cJSON_AddStringToObject(feed, "source", s.data_source == DATA_SOURCE_ADSB_LOL ? "adsb.lol" : "adsb.fi");
-    cJSON_AddStringToObject(feed, "state", (unsigned)st.state < sizeof(STATES) / sizeof(STATES[0]) &&
+    cJSON *adsb = cJSON_AddObjectToObject(root, "adsb");
+    cJSON_AddStringToObject(adsb, "airport", s.airport_code);
+    cJSON_AddStringToObject(adsb, "source", s.data_source == DATA_SOURCE_ADSB_LOL ? "adsb.lol" : "adsb.fi");
+    cJSON_AddStringToObject(adsb, "state", (unsigned)st.state < sizeof(STATES) / sizeof(STATES[0]) &&
                                            STATES[st.state] ? STATES[st.state] : "unknown");
-    cJSON_AddNumberToObject(feed, "last_http", st.last_http);
-    cJSON_AddNumberToObject(feed, "last_attempt_at", (double)st.last_attempt_at);
-    cJSON_AddNumberToObject(feed, "last_ok_at", (double)st.last_ok_at);
-    cJSON_AddBoolToObject(feed, "stale", st.stale);
-    cJSON_AddNumberToObject(feed, "retry_in_s", st.retry_in_s);
-    cJSON_AddNumberToObject(feed, "in_view", st.in_range);
-    cJSON_AddNumberToObject(feed, "radius_nm", st.radius_nm);
+    cJSON_AddNumberToObject(adsb, "last_http", st.last_http);
+    cJSON_AddNumberToObject(adsb, "last_attempt_at", (double)st.last_attempt_at);
+    cJSON_AddNumberToObject(adsb, "last_ok_at", (double)st.last_ok_at);
+    cJSON_AddBoolToObject(adsb, "stale", st.stale);
+    cJSON_AddNumberToObject(adsb, "retry_in_s", st.retry_in_s);
+    cJSON_AddNumberToObject(adsb, "in_view", st.in_range);
+    cJSON_AddNumberToObject(adsb, "radius_nm", st.radius_nm);
     const aircraft_snapshot_t *snap = app_state_aircraft_lock();
-    cJSON_AddNumberToObject(feed, "aircraft", snap ? snap->count : 0);
+    cJSON_AddNumberToObject(adsb, "aircraft", snap ? snap->count : 0);
     app_state_aircraft_unlock();
     return web_send_json(req, root);
 }
