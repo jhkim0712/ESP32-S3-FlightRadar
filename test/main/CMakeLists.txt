@@ -9,12 +9,12 @@ set(fixtures
 )
 
 idf_component_register(
-    SRCS "test_main.c" "test_adsb_parse.c" "test_airport_geo.c" "test_ac_track.c" "test_recent_airports.c"
+    SRCS "test_main.c" "test_adsb_parse.c" "test_airport_geo.c" "test_ac_track.c" "test_settings_logic.c"
          "../../components/services/adsb_parse.c"
          "../../components/services/airport_db.c"
          "../../components/map/geo.c"
          "../../components/map/ac_track.c"
-         "../../components/storage/recent_airports.c"
+         "../../components/storage/settings_logic.c"
     INCLUDE_DIRS "." "../../components/services/include" "../../components/map/include"
                  "../../components/storage/include"
                  "../../components/app_core/include"

@@ -221,9 +221,10 @@ static esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(adsb, "retry_in_s", st.retry_in_s);
     cJSON_AddNumberToObject(adsb, "in_view", st.in_range);
     cJSON_AddNumberToObject(adsb, "radius_nm", st.radius_nm);
-    const aircraft_snapshot_t *snap = app_state_aircraft_lock();
-    cJSON_AddNumberToObject(adsb, "aircraft", snap ? snap->count : 0);
-    app_state_aircraft_unlock();
+    cJSON_AddNumberToObject(adsb, "aircraft", st.shown);
+    // 폴링이 멈춘 이유: 기기 설정 화면이 열려 있음 / 화면 꺼짐 예약 시간
+    cJSON_AddBoolToObject(adsb, "paused_settings", (st.paused & APP_PAUSE_SETTINGS) != 0);
+    cJSON_AddBoolToObject(adsb, "paused_screen_off", (st.paused & APP_PAUSE_SCREEN_OFF) != 0);
     return web_send_json(req, root);
 }
 

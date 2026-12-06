@@ -78,8 +78,15 @@ typedef enum {
     API_STATE_NO_AIRPORT_DB,       // 공항 표 파일(LittleFS)이 없음
 } api_state_t;
 
+// 폴링을 멈추는 이유 (UI 가 APP_EVT_REQ_PAUSE 로 알림, 비트 OR)
+typedef enum {
+    APP_PAUSE_SETTINGS   = 1 << 0,  // 기기 설정 화면이 열려 있음
+    APP_PAUSE_SCREEN_OFF = 1 << 1,  // 화면 꺼짐 예약으로 백라이트 OFF
+} app_pause_t;
+
 typedef struct {
     api_state_t state;
+    uint32_t     paused;             // app_pause_t 비트 (0 = 폴링 중)
     int          source;             // data_source_t
     int          last_http;          // 마지막 HTTP 상태 (0 = 통신 오류)
     time_t       last_attempt_at;    // 마지막 요청 시각 (UTC)
@@ -87,6 +94,7 @@ typedef struct {
     bool         stale;              // 마지막 데이터가 오래됨 (갱신 실패 중)
     int          retry_in_s;         // 다음 재시도까지 (백오프 중이면 > 0)
     int          in_range;           // 마지막 응답의 항공기 수 (표시 상한 적용 전)
+    int          shown;              // 그중 스냅샷에 넣은 수 (가까운 순 max_aircraft 대)
     int          radius_nm;          // 마지막 요청 반경
 } api_status_t;
 

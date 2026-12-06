@@ -67,6 +67,7 @@ web ──► app_core, storage, net, ota, board
 | | `APP_EVT_REQ_VIEW_CHANGED` | `geo_bounds_t` (화면 +10%, 이동이 멈추고 500ms 뒤 1회) | ✅ |
 | | `APP_EVT_REQ_TILES` | `tile_request_t` (가운데부터, 최신 요청이 이전 요청을 대체) | ✅ |
 | | `APP_EVT_REQ_REFRESH`, `APP_EVT_REQ_WIFI_SCAN` | — | ✅ |
+| | `APP_EVT_REQ_PAUSE` | `uint32_t` `app_pause_t` 비트 (설정 화면 / 화면 꺼짐, 0 = 재개) | ✅ |
 | | `APP_EVT_REQ_OTA_START` / `_CHECK` | — | ✅ |
 | | `APP_EVT_SETTINGS_CHANGED` | `app_settings_src_t` (웹이면 UI 가 언어·공항 반영) | ✅ |
 
@@ -127,6 +128,11 @@ web ──► app_core, storage, net, ota, board
    가까운 순으로 `max_aircraft` 대를 `app_state` 더블 버퍼(PSRAM)에 쓴 뒤 `APP_EVT_AIRCRAFT_UPDATED` 를 보냅니다.
 3. **OTA 확인**: `CONFIG_APP_OTA_CHECK_INTERVAL_H` 마다.
 
+폴링 중지: Wi-Fi 끊김, 400/404, 그리고 UI 가 `APP_EVT_REQ_PAUSE` 로 알린 이유 — 기기 설정 화면이 열림(`page_settings` 생성/삭제 시
+`ui_pause_update()`), 화면 꺼짐 예약(`ui/screen_power.c`: 2초마다 현지 시각을 `settings_screen_off_at()` 으로 판정하고, 예약 시간 안이며
+마지막 터치 후 2분이 지났으면 백라이트 OFF, `lv_layer_sys` 의 투명 막이 깨우는 첫 터치를 받음). 멈춘 이유는 `api_status_t.paused` 로
+상태 표시줄·웹에 보이고, 풀리면 마지막 요청에서 5초가 지난 시점에 바로 다시 요청합니다. OTA 확인은 멈추지 않습니다.
+
 | 응답 | 상태 (`api_state_t`) | 동작 |
 |---|---|---|
 | 400 / 404 | `BAD_REQUEST` | 재시도 안 함. 설정 또는 지도 영역이 바뀌면 재개 (adsb.fi 는 4xx 반복 시 IP 차단) |
@@ -165,7 +171,7 @@ web ──► app_core, storage, net, ota, board
 
 ## 단위 테스트 (`test/`)
 
-순수 로직(`storage/recent_airports.c`: 최근 공항 목록, `adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator,
+순수 로직(`storage/settings_logic.c`: 최근 공항 목록·화면 꺼짐 시간 판정, `adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator,
 `map/ac_track.c`: 스냅샷 합치기·외삽·항적)은 ESP-IDF 에 의존하지 않습니다.
 `test/` 는 이 파일만 컴파일하는 IDF Unity 테스트 앱이고, `test/fixtures/` 의 응답 예시(공식 사양 예시 + 직접 만든 예외 사례)를
 펌웨어에 넣어 검증합니다.

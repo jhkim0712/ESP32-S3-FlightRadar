@@ -364,6 +364,7 @@ static void on_save(lv_event_t *e)
 static void on_screen_deleted(lv_event_t *e)
 {
     s_screen = NULL;
+    ui_pause_update();   // 레이더 화면으로 돌아옴 → 폴링 재개
     if (s_scan_mbox) {
         lv_msgbox_close(s_scan_mbox);   // 모달 배경까지 함께 삭제
     }
@@ -381,6 +382,7 @@ void ui_settings_open(void)
     settings_view_t *v = lv_malloc_zeroed(sizeof(settings_view_t));
     lv_obj_t *scr = ui_screen_create();
     s_screen = scr;
+    ui_pause_update();   // 설정 화면에서는 항공기 폴링을 멈춘다
     lv_obj_set_user_data(scr, v);
     ui_free_user_data_on_delete(scr);
     lv_obj_add_event_cb(scr, on_screen_deleted, LV_EVENT_DELETE, NULL);

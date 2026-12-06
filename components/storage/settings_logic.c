@@ -1,4 +1,4 @@
-// 최근 공항 목록 조작 (순수 함수, NVS 에 의존하지 않음 → test/ 에서 단위 테스트). 저장은 settings.c.
+// 설정 관련 순수 함수 (NVS 에 의존하지 않음 → test/ 에서 단위 테스트): 최근 공항 목록, 화면 꺼짐 예약 시간 판정.
 
 #include <string.h>
 #include "app_storage.h"
@@ -24,4 +24,15 @@ bool recent_airports_push(recent_airports_t *r, const char *code)
     }
     strlcpy(r->code[0], code, sizeof(r->code[0]));
     return true;
+}
+
+bool settings_screen_off_at(bool enabled, int start_min, int end_min, int now_min)
+{
+    if (!enabled || start_min == end_min) {
+        return false;   // 시작 = 끝: 꺼지는 시간 없음
+    }
+    if (start_min < end_min) {
+        return now_min >= start_min && now_min < end_min;
+    }
+    return now_min >= start_min || now_min < end_min;   // 자정을 넘김 (예: 23:00–07:00)
 }

@@ -36,6 +36,7 @@ typedef enum {
     APP_EVT_REQ_SET_AIRPORT,     // data: char[5] 공항 코드 (IATA/ICAO, NUL 종료). 성공하면 net_worker 가 설정에 저장
     APP_EVT_REQ_VIEW_CHANGED,    // data: geo_bounds_t 화면 영역 (+10% 여유). 이동이 끝나고 500ms 뒤 1회
     APP_EVT_REQ_REFRESH,         // 항공기 즉시 갱신
+    APP_EVT_REQ_PAUSE,           // data: uint32_t app_pause_t 비트 (0 = 재개). 바뀔 때마다 UI 가 보냄
     APP_EVT_REQ_WIFI_SCAN,       // 설정 페이지의 Wi-Fi 스캔
     APP_EVT_REQ_TILES,           // data: 필요한 타일 목록 (3단계)
     APP_EVT_REQ_OTA_START,       // 팝업/웹에서 "업데이트" 선택 → net_worker 가 설치

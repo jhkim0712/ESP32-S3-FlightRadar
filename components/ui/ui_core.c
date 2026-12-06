@@ -61,9 +61,20 @@ static void bump(lv_subject_t *s)
     lv_subject_set_int(s, lv_subject_get_int(s) + 1);
 }
 
+void ui_pause_update(void)
+{
+    static uint32_t sent;   // net_worker 도 0(폴링 중)에서 시작한다
+    uint32_t paused = (ui_settings_is_open() ? APP_PAUSE_SETTINGS : 0) | (ui_screen_is_off() ? APP_PAUSE_SCREEN_OFF : 0);
+    if (paused != sent) {
+        sent = paused;
+        app_event_post(APP_EVT_REQ_PAUSE, &paused, sizeof(paused));
+    }
+}
+
 void ui_settings_applied(const app_settings_t *s)
 {
     ui_aircraft_set_trails(s->show_trails);
+    ui_screen_power_apply(s);
     if (strcmp(s_airport, s->airport_code) != 0) {
         strlcpy(s_airport, s->airport_code, sizeof(s_airport));
         bump(&ui_subj_airport);
@@ -89,6 +100,11 @@ void ui_api_status_text(char *out, size_t size, bool *is_error)
     api_status_t st;
     app_state_get_api_status(&st);
     *is_error = true;
+    if (st.paused & APP_PAUSE_SETTINGS) {
+        *is_error = false;
+        strlcpy(out, TR("Paused", "갱신 멈춤"), size);   // 설정 화면에서는 폴링하지 않는다
+        return;
+    }
     switch (st.state) {
     case API_STATE_AIRPORT_NOT_FOUND: strlcpy(out, TR("Airport not found", "공항을 찾을 수 없음"), size); return;
     case API_STATE_NO_AIRPORT_DB:     strlcpy(out, TR("No airport table", "공항 표 파일 없음"), size); return;
@@ -311,6 +327,10 @@ esp_err_t ui_init(const board_handles_t *hw, const app_settings_t *settings)
     // 첫 프레임이 그려진 뒤 백라이트를 켜서 부팅 직후 노이즈 화면을 감춘다.
     vTaskDelay(pdMS_TO_TICKS(100));
     board_backlight_set(true);
+    if (lvgl_port_lock(1000)) {
+        ui_screen_power_init();   // 화면 꺼짐 예약 (2초마다 확인)
+        lvgl_port_unlock();
+    }
 
     ESP_LOGI(TAG, "LVGL %d.%d.%d ready, rotation %d deg, language %s", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
              LVGL_VERSION_PATCH, rotation * 90, ui_lang() == APP_LANG_KO ? "ko" : "en");

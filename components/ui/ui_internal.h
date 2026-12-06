@@ -75,6 +75,14 @@ void      ui_api_status_text(char *out, size_t size, bool *is_error);
 // 저장된 설정 중 바로 적용할 수 있는 것(공항)을 반영한다. 언어는 ui_set_language.
 void      ui_settings_applied(const app_settings_t *s);
 
+// ---- 폴링 일시 정지 / 화면 꺼짐 예약 ----
+// 설정 화면이 열리거나 닫힐 때, 화면이 꺼지거나 켜질 때 호출 → 바뀌었으면 APP_EVT_REQ_PAUSE
+void      ui_pause_update(void);
+// screen_power.c: 화면 꺼짐 예약 시간 안이면 백라이트를 끄고(폴링도 멈춤) 터치하면 잠시 켠다.
+void      ui_screen_power_init(void);                    // 백라이트를 켠 뒤 (LVGL lock 안에서)
+void      ui_screen_power_apply(const app_settings_t *s);   // 설정 바뀜 → 바로 다시 판단
+bool      ui_screen_is_off(void);
+
 // ---- 화면 / 오버레이 ----
 lv_obj_t *ui_radar_create(void);                        // 레이더(지도) 화면
 void      ui_show_home(lv_screen_load_anim_t anim);    // 레이더 화면을 새로 만들어 표시

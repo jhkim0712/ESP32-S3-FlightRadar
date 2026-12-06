@@ -9,6 +9,9 @@
 //      영역은 APP_EVT_REQ_VIEW_CHANGED 로 받은 값, 없으면 공항 중심 + 기본 줌의 화면 크기 + 10%.
 //   3. 펌웨어 업데이트 확인: CONFIG_APP_OTA_CHECK_INTERVAL_H 마다. 설치(APP_EVT_REQ_OTA_START)는 가장 먼저 처리한다.
 //
+// 폴링을 멈추는 경우: Wi-Fi 끊김, 400/404, UI 가 APP_EVT_REQ_PAUSE 로 알린 이유(설정 화면, 화면 꺼짐 예약).
+// 멈춤이 풀리면 바로 다시 요청하되, 마지막 요청에서 SETTINGS_POLL_MIN_S(5초)는 띄운다.
+//
 // 오류 처리
 //   400 / 404              재시도 안 함 → 설정·영역이 바뀌면 재개
 //   429                    지수 백오프 10s → 20s → … 최대 5분
@@ -43,6 +46,7 @@
 #define NOTIFY_AIRPORT      BIT4    // s_req_airport 에 새 공항 코드
 #define NOTIFY_VIEW         BIT5    // s_view 에 새 영역
 #define NOTIFY_WIFI         BIT6
+#define NOTIFY_PAUSE        BIT7    // s_pause 가 바뀜
 
 #define AIRPORT_DB_PATH     STORAGE_LFS_MOUNT_POINT "/airports.tsv"
 #define OTA_RETRY_MS        (30 * 60 * 1000)
@@ -65,6 +69,7 @@ static TaskHandle_t  s_task;
 static portMUX_TYPE  s_mux = portMUX_INITIALIZER_UNLOCKED;
 static char          s_req_airport[5];   // APP_EVT_REQ_SET_AIRPORT (s_mux)
 static geo_bounds_t  s_view;             // APP_EVT_REQ_VIEW_CHANGED (s_mux)
+static uint32_t      s_pause;            // APP_EVT_REQ_PAUSE (s_mux)
 
 typedef struct {
     app_settings_t settings;
@@ -74,6 +79,8 @@ typedef struct {
     api_status_t   st;
     bool           halted;           // 400/404: 설정·영역이 바뀔 때까지 폴링 안 함
     int            backoff_s;
+    uint32_t       paused;           // app_pause_t 비트
+    int64_t        last_poll;        // 마지막 항공기 요청 시각 (ms, 0 = 없음)
     int64_t        next_poll, next_ota;
     unsigned       polls;
 } worker_t;
@@ -113,6 +120,14 @@ static void on_app_event(void *arg, esp_event_base_t base, int32_t id, void *dat
             xTaskNotify(s_task, NOTIFY_AIRPORT, eSetBits);
         }
         break;
+    case APP_EVT_REQ_PAUSE:
+        if (data) {
+            taskENTER_CRITICAL(&s_mux);
+            s_pause = *(const uint32_t *)data;
+            taskEXIT_CRITICAL(&s_mux);
+            xTaskNotify(s_task, NOTIFY_PAUSE, eSetBits);
+        }
+        break;
     case APP_EVT_REQ_VIEW_CHANGED:
         if (data) {
             taskENTER_CRITICAL(&s_mux);
@@ -148,6 +163,7 @@ static void log_heap(const char *after)
 static void publish_status(worker_t *w)
 {
     w->st.source = w->settings.data_source;
+    w->st.paused = w->paused;
     app_state_set_api_status(&w->st);
 }
 
@@ -230,6 +246,7 @@ static void poll_aircraft(worker_t *w)
 
     aircraft_snapshot_t *snap = app_state_aircraft_back();
     int http = 0, in_range = 0;
+    w->last_poll = now_ms();
     w->st.last_attempt_at = time(NULL);
     w->st.radius_nm = radius;
     esp_err_t err = adsb_fetch(w->settings.data_source, clat, clon, radius, &b, w->settings.max_aircraft, snap,
@@ -269,6 +286,7 @@ static void poll_aircraft(worker_t *w)
     w->st.stale = false;
     w->st.retry_in_s = 0;
     w->st.in_range = in_range;
+    w->st.shown = snap->count;
     w->backoff_s = 0;
     publish_status(w);
     w->next_poll = now_ms() + poll_ms;
@@ -305,6 +323,28 @@ static int64_t min64(int64_t a, int64_t b)
     return a < b ? a : b;
 }
 
+// 폴링할 수 있는 상태인지 (Wi-Fi 는 따로 본다)
+static bool can_poll(const worker_t *w)
+{
+    return !w->halted && !w->paused && w->airport.valid;
+}
+
+static void apply_pause(worker_t *w, uint32_t paused)
+{
+    if (paused == w->paused) {
+        return;
+    }
+    bool resumed = w->paused && !paused;
+    w->paused = paused;
+    ESP_LOGI(TAG, "polling %s (0x%x)", paused ? "paused" : "resumed", (unsigned)paused);
+    if (resumed && w->backoff_s == 0) {
+        // 멈춘 사이 데이터가 오래됐으므로 바로 갱신. 설정 화면을 열었다 닫기를 반복해도 5초 간격은 지킨다
+        int64_t earliest = w->last_poll ? w->last_poll + SETTINGS_POLL_MIN_S * 1000LL : 0;
+        w->next_poll = earliest > now_ms() ? earliest : 0;
+    }
+    publish_status(w);
+}
+
 static void worker(void *arg)
 {
     worker_t *w = calloc(1, sizeof(worker_t));
@@ -316,7 +356,7 @@ static void worker(void *arg)
     for (;;) {
         bool online = wifi_mgr_is_connected();
         int64_t next = w->next_ota;
-        if (!w->halted && w->airport.valid) {
+        if (can_poll(w)) {
             next = min64(next, w->next_poll);
         }
         // 연결이 끊겨 있으면 APP_EVT_WIFI_CONNECTED(또는 OTA 설치 요청)가 깨울 때까지 기다린다
@@ -342,6 +382,12 @@ static void worker(void *arg)
             if (settings_normalize_airport(code, norm)) {
                 load_airport(w, norm, true);
             }
+        }
+        if (bits & NOTIFY_PAUSE) {
+            taskENTER_CRITICAL(&s_mux);
+            uint32_t paused = s_pause;
+            taskEXIT_CRITICAL(&s_mux);
+            apply_pause(w, paused);
         }
         if (bits & NOTIFY_VIEW) {
             taskENTER_CRITICAL(&s_mux);
@@ -369,7 +415,7 @@ static void worker(void *arg)
             }
             continue;
         }
-        if (!w->halted && w->airport.valid && now_ms() >= w->next_poll) {
+        if (can_poll(w) && now_ms() >= w->next_poll) {
             poll_aircraft(w);
         }
         if (now_ms() >= w->next_ota) {

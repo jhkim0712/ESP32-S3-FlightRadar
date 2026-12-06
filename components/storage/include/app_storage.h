@@ -79,9 +79,13 @@ typedef struct {
     char code[SETTINGS_RECENT_AIRPORTS][5];     // 빈 문자열 = 없음. 앞쪽이 최근
 } recent_airports_t;
 
-// 순수 함수 (recent_airports.c, 단위 테스트): code 를 맨 앞으로 옮긴다 (중복 제거, 넘치면 가장 오래된 것 삭제).
+// 순수 함수 (settings_logic.c, 단위 테스트): code 를 맨 앞으로 옮긴다 (중복 제거, 넘치면 가장 오래된 것 삭제).
 // 목록이 바뀌었으면 true. code 가 비었거나 4자를 넘으면 아무것도 하지 않는다.
 bool recent_airports_push(recent_airports_t *r, const char *code);
+
+// 순수 함수 (settings_logic.c): 화면 꺼짐 예약 시간 안인지. now_min = 현지 시각 0..1439.
+// start == end 면 항상 false, start > end 면 자정을 넘기는 구간 [start, 24:00) + [00:00, end).
+bool settings_screen_off_at(bool enabled, int start_min, int end_min, int now_min);
 
 esp_err_t settings_get_recent_airports(recent_airports_t *out);   // 저장된 것이 없으면 빈 목록 + ESP_OK
 esp_err_t settings_add_recent_airport(const char *code);          // 바뀐 경우에만 NVS 에 쓴다
