@@ -1,7 +1,7 @@
 // 상태 표시줄: lv_layer_top 에 두어 화면이 바뀌어도 유지된다.
 //   [Wi-Fi] RKSI 인천국제공항      갱신 3초 전   12:34:56 KST   [설정]
 // API 상태 칸은 시계 tick(1초)과 API 상태 이벤트 때 다시 쓴다. 오류는 빨간색.
-// 공항 이름 탭 → 공항 입력 화면(5단계)은 이후 단계에서 추가한다.
+// 공항 이름 탭 → 공항 입력 화면 (page_airport_input.c).
 
 #include "ui_internal.h"
 
@@ -63,6 +63,11 @@ static void time_cb(lv_observer_t *o, lv_subject_t *s)
     lv_label_set_text(label, buf);
 }
 
+static void on_airport_click(lv_event_t *e)
+{
+    ui_airport_input_open();
+}
+
 static void on_settings_click(lv_event_t *e)
 {
     ui_settings_open();
@@ -87,6 +92,9 @@ void ui_status_bar_create(void)
     lv_obj_t *airport = ui_label(bar, UI_FONT_M, UI_COLOR_TEXT, "");
     lv_obj_set_flex_grow(airport, 1);
     lv_label_set_long_mode(airport, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_add_flag(airport, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(airport, 10);
+    lv_obj_add_event_cb(airport, on_airport_click, LV_EVENT_CLICKED, NULL);
     lv_subject_add_observer_obj(&ui_subj_airport, airport_cb, airport, NULL);
 
     lv_obj_t *api = ui_label(bar, UI_FONT_S, UI_COLOR_DIM, "");

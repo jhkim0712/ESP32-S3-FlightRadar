@@ -29,6 +29,7 @@
 // 이전 버전(FR24 API)이 쓰던 키. 저장할 때 지운다 (토큰을 flash 에 남기지 않도록)
 static const char *const OLD_KEYS[] = { "fr24_token", "budget", "ap_cache" };
 #define KEY_WEB_PIN     "web_pin"
+#define KEY_RECENT      "recent_ap"
 
 static const char *TAG = "settings";
 
@@ -223,4 +224,29 @@ esp_err_t settings_set_blob(const char *key, const void *data, size_t size)
     if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
+}
+
+// ---- 최근 공항 ----
+
+esp_err_t settings_get_recent_airports(recent_airports_t *out)
+{
+    esp_err_t err = settings_get_blob(KEY_RECENT, out, sizeof(*out));
+    if (err != ESP_OK) {
+        memset(out, 0, sizeof(*out));
+        return err == ESP_ERR_NOT_FOUND ? ESP_OK : err;
+    }
+    for (int i = 0; i < SETTINGS_RECENT_AIRPORTS; i++) {
+        out->code[i][sizeof(out->code[i]) - 1] = '\0';   // 저장된 값을 믿지 않는다
+    }
+    return ESP_OK;
+}
+
+esp_err_t settings_add_recent_airport(const char *code)
+{
+    recent_airports_t r;
+    settings_get_recent_airports(&r);
+    if (!recent_airports_push(&r, code)) {
+        return ESP_OK;
+    }
+    return settings_set_blob(KEY_RECENT, &r, sizeof(r));
 }

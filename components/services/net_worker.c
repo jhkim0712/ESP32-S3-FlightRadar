@@ -198,6 +198,9 @@ static void load_airport(worker_t *w, const char *code, bool from_request)
             app_event_post(APP_EVT_SETTINGS_CHANGED, &src, sizeof(src));
         }
     }
+    if (settings_add_recent_airport(a->icao[0] ? a->icao : a->iata) != ESP_OK) {   // 공항 입력 화면의 최근 공항
+        ESP_LOGW(TAG, "recent airports not saved");
+    }
     w->airport = *a;
     w->has_view = false;   // 새 공항: 지도가 새 영역을 알려 줄 때까지 기본 영역
     app_state_set_airport(a);

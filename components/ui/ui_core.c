@@ -164,9 +164,13 @@ static void apply_event(void *p)
             ui_settings_applied(&s);
         }
         bump(&ui_subj_airport);
+        ui_airport_input_result(true, 0);
         break;
     }
-    case APP_EVT_AIRPORT_ERROR:     bump(&ui_subj_api); break;
+    case APP_EVT_AIRPORT_ERROR:
+        ui_airport_input_result(false, *(const int *)data);
+        bump(&ui_subj_api);
+        break;
     case APP_EVT_AIRCRAFT_UPDATED:  bump(&ui_subj_aircraft); break;
     case APP_EVT_API_STATUS:        bump(&ui_subj_api); break;
     case APP_EVT_TILE_READY:        ui_map_tile_ready((const tile_ready_t *)data); break;
@@ -186,9 +190,9 @@ static void on_app_event(void *arg, esp_event_base_t base, int32_t id, void *dat
     case APP_EVT_WIFI_SCAN_DONE:
     case APP_EVT_TIME_SYNCED:
     case APP_EVT_AIRPORT_UPDATED:
-    case APP_EVT_AIRPORT_ERROR:
     case APP_EVT_AIRCRAFT_UPDATED:
     case APP_EVT_API_STATUS:        break;
+    case APP_EVT_AIRPORT_ERROR:     size = sizeof(int); break;
     case APP_EVT_TILE_READY:        size = sizeof(tile_ready_t); break;
     case APP_EVT_OTA_AVAILABLE:     size = sizeof(ota_release_t); break;
     case APP_EVT_OTA_PROGRESS:      size = sizeof(int); break;

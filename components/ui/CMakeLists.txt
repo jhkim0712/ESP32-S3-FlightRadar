@@ -1,6 +1,6 @@
 idf_component_register(
-    SRCS "aircraft_layer.c" "ui_core.c" "ui_theme.c" "lv_mem_psram.c" "status_bar.c" "popup_ota.c" "map_view.c" "aircraft_layer.c"
-         "pages/page_radar.c" "pages/page_settings.c"
+    SRCS "detail_panel.c" "aircraft_layer.c" "ui_core.c" "ui_theme.c" "lv_mem_psram.c" "status_bar.c" "popup_ota.c" "map_view.c" "aircraft_layer.c" "detail_panel.c"
+         "pages/page_radar.c" "pages/page_settings.c" "pages/page_airport_input.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
     REQUIRES board app_core storage ota map lvgl esp_lvgl_port

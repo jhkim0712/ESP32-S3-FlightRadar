@@ -6,7 +6,9 @@
 //         새 스냅샷이 오면 실제 위치로 보정된다. 응답에서 빠진 항공기는 2회 폴링 동안 반투명.
 // 항적: 칸마다 최근 위치 20점. 지도 뷰 전체를 덮는 투명 객체의 DRAW_MAIN 에서 선으로 그린다.
 //       선이 많으면 그리기가 무거우므로 드래그 중에는 그리지 않는다 (손을 떼면 다시 그림).
-// 추적 표와 설정은 static 이라 화면을 다시 만들어도(언어 변경 등) 유지된다.
+// 선택: 지도 탭 위치에서 가장 가까운 아이콘(TAP_RADIUS_PX 안)을 hex 로 기억하고, 링으로 강조하고, 상세 패널에 보낸다.
+//       새 스냅샷에서도 hex 로 다시 찾으므로 칸이 바뀌어도 선택이 유지된다.
+// 추적 표와 설정은 static 이라 화면을 다시 만들어도(언어 변경 등) 유지된다. 선택은 화면과 함께 풀린다.
 // 모든 함수는 LVGL 태스크에서 호출한다.
 
 #include "ui_internal.h"
@@ -23,6 +25,8 @@
 #define TRAIL_MIN_SEG_PX    3           // 이보다 짧은 항적 선분은 다음 점과 합친다
 #define TRAIL_WIDTH         2
 #define FADED_OPA           LV_OPA_40
+#define TAP_RADIUS_PX       28          // 손가락 탭 허용 거리 (아이콘 24px)
+#define RING_PX             38
 
 typedef struct {
     lv_obj_t *img, *label;
@@ -44,7 +48,9 @@ static lv_image_dsc_t s_icon;
 // ---- 화면 객체 (화면이 삭제되면 NULL) ----
 static pool_obj_t *s_pool;
 static lv_obj_t   *s_overlay;
+static lv_obj_t   *s_ring;              // 선택 강조
 static lv_timer_t *s_tick;
+static char        s_selected[7];       // 선택한 항공기 hex ("" = 없음)
 
 // ---- 비행기 아이콘 (24x24 A8, 위쪽 = 북쪽) ----
 
@@ -170,6 +176,8 @@ void ui_aircraft_layout(void)
         return;
     }
     bool labels = p.zoom >= LABEL_MIN_ZOOM;
+    int sel = ac_track_find(s_tab, s_selected);
+    bool ring = false;
     for (int i = 0; i < AC_TRACK_MAX; i++) {
         pool_obj_t *o = &s_pool[i];
         const ac_entry_t *e = &s_tab->e[i];
@@ -189,7 +197,73 @@ void ui_aircraft_layout(void)
         if (labels) {
             lv_obj_set_pos(o->label, x + ICON_PX / 2 + 2, y - 9);
         }
+        if (i == sel) {
+            lv_obj_set_pos(s_ring, x - RING_PX / 2, y - RING_PX / 2);
+            ring = true;
+        }
     }
+    if (ring) {
+        lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// ---- 선택 ----
+
+// 선택한 항공기의 지금 데이터를 상세 패널에 보낸다
+static void push_detail(void)
+{
+    if (!s_selected[0]) {
+        return;
+    }
+    int idx = ac_track_find(s_tab, s_selected);
+    if (idx >= 0) {
+        ui_detail_panel_show(&s_tab->e[idx].ac, s_tab->e[idx].missed > 0);
+    } else {
+        ui_detail_panel_show(NULL, true);   // 표에서 지워짐: 패널은 마지막 데이터로 남는다
+    }
+}
+
+void ui_aircraft_select(const char *hex)
+{
+    strlcpy(s_selected, hex ? hex : "", sizeof(s_selected));
+    if (s_selected[0]) {
+        push_detail();
+    } else {
+        ui_detail_panel_hide();
+    }
+    ui_aircraft_layout();
+}
+
+bool ui_aircraft_tap(int32_t x, int32_t y)
+{
+    if (!s_overlay || !s_tab) {
+        return false;
+    }
+    // 보이는 아이콘 중 가장 가까운 것 (위치는 layout 이 놓은 객체 좌표 그대로)
+    int best = -1;
+    int32_t best_d2 = TAP_RADIUS_PX * TAP_RADIUS_PX;
+    for (int i = 0; i < AC_TRACK_MAX; i++) {
+        const pool_obj_t *o = &s_pool[i];
+        if (!s_tab->e[i].used || !o->img_shown) {
+            continue;
+        }
+        int32_t dx = lv_obj_get_x(o->img) + ICON_PX / 2 - x, dy = lv_obj_get_y(o->img) + ICON_PX / 2 - y;
+        int32_t d2 = dx * dx + dy * dy;
+        if (d2 <= best_d2) {
+            best = i;
+            best_d2 = d2;
+        }
+    }
+    if (best < 0) {
+        if (s_selected[0]) {
+            ui_aircraft_select(NULL);
+        }
+        return false;
+    }
+    ui_aircraft_select(s_tab->e[best].ac.hex);
+    return true;
 }
 
 // ---- 항적 ----
@@ -284,6 +358,7 @@ static void aircraft_cb(lv_observer_t *o, lv_subject_t *s)
     }
     apply_styles();
     ui_aircraft_layout();
+    push_detail();
     lv_obj_invalidate(s_overlay);
 }
 
@@ -296,6 +371,8 @@ static void on_overlay_deleted(lv_event_t *e)
     lv_free(s_pool);   // 풀의 LVGL 객체는 지도 뷰와 함께 삭제된다
     s_pool = NULL;
     s_overlay = NULL;
+    s_ring = NULL;
+    s_selected[0] = '\0';
 }
 
 // ---- 생성 ----
@@ -346,6 +423,16 @@ void ui_aircraft_layer_create(lv_obj_t *parent, int32_t w, int32_t h)
         o->color = UINT32_MAX;
         o->opa = LV_OPA_TRANSP;   // 처음 apply_style 에서 반드시 설정되도록
     }
+
+    // 선택 링 (아이콘 위)
+    s_ring = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_ring);
+    lv_obj_set_size(s_ring, RING_PX, RING_PX);
+    lv_obj_set_style_radius(s_ring, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_color(s_ring, UI_COLOR_TEXT, 0);
+    lv_obj_set_style_border_width(s_ring, 2, 0);
+    lv_obj_remove_flag(s_ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_ring, LV_OBJ_FLAG_HIDDEN);
 
     s_tick = lv_timer_create(tick_cb, TICK_MS, NULL);
     // 바로 한 번 불림: 새 스냅샷이 있으면 합치고, 객체에 스타일·위치를 적용한다

@@ -58,6 +58,8 @@ static lv_point_precise_t s_runway_pts[MAX_RUNWAY_LINES][2];
 static lv_obj_t *s_marker;
 static lv_obj_t *s_scale_bar, *s_scale_label;
 static lv_obj_t *s_attr;
+static lv_obj_t *s_btns;
+static int32_t   s_right_inset;          // 상세 패널이 가린 오른쪽 폭
 static lv_timer_t *s_view_timer;
 static tile_request_t s_last_req;
 
@@ -457,8 +459,10 @@ static void on_map_event(lv_event_t *e)
         if (now - s_last_tap_ms < DOUBLE_TAP_MS && LV_ABS(p.x - s_last_tap.x) < 40 && LV_ABS(p.y - s_last_tap.y) < 40) {
             s_last_tap_ms = 0;
             zoom_at(+1, p.x, p.y);   // 더블 탭: 그 지점을 중심으로 확대
+        } else if (ui_aircraft_tap(p.x, p.y)) {
+            s_last_tap_ms = 0;       // 항공기 선택 (더블 탭으로 이어지지 않음)
         } else {
-            s_last_tap_ms = now;
+            s_last_tap_ms = now;     // 빈 곳: 선택 해제, 더블 탭 대기
             s_last_tap = p;
         }
     }
@@ -540,7 +544,18 @@ static void on_root_deleted(lv_event_t *e)
     }
     memset(&s_last_req, 0, sizeof(s_last_req));
     s_dragging = false;
+    s_right_inset = 0;   // 패널은 지도와 함께 삭제된다
     s_root = NULL;
+}
+
+void ui_map_set_right_inset(int32_t px)
+{
+    s_right_inset = px;
+    if (!s_root) {
+        return;
+    }
+    lv_obj_align(s_btns, LV_ALIGN_TOP_RIGHT, -UI_GAP - px, UI_GAP);
+    lv_obj_align(s_attr, LV_ALIGN_BOTTOM_RIGHT, -4 - px, -4);   // 출처 표기는 패널에 가리지 않게
 }
 
 void ui_map_tile_ready(const tile_ready_t *r)
@@ -627,11 +642,12 @@ lv_obj_t *ui_map_create(lv_obj_t *parent, int32_t w, int32_t h)
 
     // 오른쪽 버튼: [+] [-] [공항으로]
     lv_obj_t *btns = lv_obj_create(s_root);
+    s_btns = btns;
     lv_obj_remove_style_all(btns);
     lv_obj_set_size(btns, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(btns, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(btns, 10, 0);
-    lv_obj_align(btns, LV_ALIGN_TOP_RIGHT, -UI_GAP, UI_GAP);
+    lv_obj_align(btns, LV_ALIGN_TOP_RIGHT, -UI_GAP - s_right_inset, UI_GAP);
     map_button(btns, LV_SYMBOL_PLUS, on_zoom_in);
     map_button(btns, LV_SYMBOL_MINUS, on_zoom_out);
     map_button(btns, LV_SYMBOL_GPS, on_home);
@@ -654,7 +670,7 @@ lv_obj_t *ui_map_create(lv_obj_t *parent, int32_t w, int32_t h)
     lv_obj_set_style_bg_color(s_attr, COLOR_MAP_BG, 0);
     lv_obj_set_style_bg_opa(s_attr, LV_OPA_70, 0);
     lv_obj_set_style_pad_all(s_attr, 4, 0);
-    lv_obj_align(s_attr, LV_ALIGN_BOTTOM_RIGHT, -4, -4);
+    lv_obj_align(s_attr, LV_ALIGN_BOTTOM_RIGHT, -4 - s_right_inset, -4);
     lv_subject_add_observer_obj(&ui_subj_api, attribution_cb, s_attr, NULL);
 
     s_view_timer = lv_timer_create(view_timer_cb, VIEW_DEBOUNCE_MS, NULL);

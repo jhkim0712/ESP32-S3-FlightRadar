@@ -27,7 +27,8 @@ ESP32-S3-FlightRadar/
 │   ├── ota/        ✅ GitHub Releases OTA + 롤백
 │   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 레이더 화면 + 지도(map_view: 타일·격자·공항·활주로·축척·드래그·줌), 설정 화면, OTA 팝업
 │   │               ✅ 항공기 레이어(aircraft_layer: 객체 풀, 아이콘 회전·색, 라벨, 1초 외삽, 항적)
-│   │               ⏳ 상세 패널, 공항 입력 화면
+│   │               ✅ 상세 패널(detail_panel), 공항 입력 화면(page_airport_input, 최근 공항 5개)
+│   │               ⏳ 항공기 목록 탭(선택)
 │   └── web/        ✅ 웹 설정 (http://flight-radar.local, PIN 인증, REST API)
 ├── assets/fonts/   # LittleFS 이미지로 굽는 한글 TTF (Noto Sans KR 서브셋)
 ├── tools/          # make_fonts.py, make_airports.py, make_tiles.py
@@ -62,7 +63,7 @@ web ──► app_core, storage, net, ota, board
 | | `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS` | — (`app_state` 에서 읽음) | ✅ |
 | | `APP_EVT_TILE_READY` | `tile_ready_t` (z/x/y, 찾았는지) | ✅ |
 | | `APP_EVT_OTA_AVAILABLE` / `_PROGRESS` / `_DONE` | `ota_release_t` / int / `esp_err_t` | ✅ |
-| UI → 서비스 | `APP_EVT_REQ_SET_AIRPORT` | `char[5]` 공항 코드 (조회 성공 뒤 설정에 저장) | ✅ net_worker, ⏳ 화면(5단계) |
+| UI → 서비스 | `APP_EVT_REQ_SET_AIRPORT` | `char[5]` 공항 코드 (조회 성공 뒤 설정에 저장) | ✅ 공항 입력 화면 → net_worker |
 | | `APP_EVT_REQ_VIEW_CHANGED` | `geo_bounds_t` (화면 +10%, 이동이 멈추고 500ms 뒤 1회) | ✅ |
 | | `APP_EVT_REQ_TILES` | `tile_request_t` (가운데부터, 최신 요청이 이전 요청을 대체) | ✅ |
 | | `APP_EVT_REQ_REFRESH`, `APP_EVT_REQ_WIFI_SCAN` | — | ✅ |
@@ -147,9 +148,24 @@ web ──► app_core, storage, net, ota, board
 - **항적**: 칸마다 받은 실제 위치 20점 링 버퍼 + 마지막 선분은 지금(외삽) 위치까지. 지도 전체를 덮는 투명 객체의 `DRAW_MAIN` 에서
   `lv_draw_line` 으로 그립니다. 3px 미만 선분은 합치고 화면 밖 선분은 건너뛰며, 드래그 중에는 그리지 않습니다.
 
+### 선택과 상세 패널
+
+- 지도 탭(`map_view` 의 SHORT_CLICKED, 더블 탭 아님) → `ui_aircraft_tap()` 이 28px 안의 가장 가까운 아이콘을 찾아 hex 로 선택합니다.
+  빈 곳을 탭하면 선택을 풉니다. 선택은 hex 로 기억하므로 새 스냅샷에서 칸이 바뀌어도 유지되고, 선택 링이 아이콘을 따라갑니다.
+- 스냅샷을 합칠 때마다 선택한 항공기의 데이터를 `detail_panel` 에 보냅니다. 표에서 지워지면 패널은 마지막 데이터 + "수신 끊김".
+- 패널(폭 260px)은 지도 뷰의 자식으로 오른쪽에서 밀려 나오고, `ui_map_set_right_inset()` 으로 지도 버튼과 출처 표기를 패널 왼쪽으로 옮겨
+  출처 표기가 가려지지 않게 합니다.
+
+### 공항 입력
+
+- 상태 표시줄의 공항 이름 탭 → 레이더 화면 위에 입력 화면(대문자·숫자 키보드, 3–4자). `APP_EVT_REQ_SET_AIRPORT` 를 보내고
+  `APP_EVT_AIRPORT_UPDATED`(닫힘) 또는 `APP_EVT_AIRPORT_ERROR`(data: `airport_db_result_t`, 오류 문구)를 기다립니다.
+- 최근 공항 5개: `net_worker` 가 공항 조회에 성공할 때마다 ICAO(없으면 IATA) 코드를 NVS `recent_ap` 에 맨 앞으로 넣습니다
+  (`recent_airports_push`, 바뀐 경우에만 쓰기).
+
 ## 단위 테스트 (`test/`)
 
-순수 로직(`adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator,
+순수 로직(`storage/recent_airports.c`: 최근 공항 목록, `adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator,
 `map/ac_track.c`: 스냅샷 합치기·외삽·항적)은 ESP-IDF 에 의존하지 않습니다.
 `test/` 는 이 파일만 컴파일하는 IDF Unity 테스트 앱이고, `test/fixtures/` 의 응답 예시(공식 사양 예시 + 직접 만든 예외 사례)를
 펌웨어에 넣어 검증합니다.

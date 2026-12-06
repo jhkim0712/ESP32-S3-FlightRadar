@@ -72,6 +72,20 @@ bool settings_normalize_airport(const char *in, char out[5]);
 esp_err_t settings_get_blob(const char *key, void *out, size_t size);
 esp_err_t settings_set_blob(const char *key, const void *data, size_t size);
 
+// 최근 공항 (공항 입력 화면의 버튼). 조회에 성공한 공항 코드(ICAO, 없으면 IATA)를 최근 것부터 보관한다.
+#define SETTINGS_RECENT_AIRPORTS    5
+
+typedef struct {
+    char code[SETTINGS_RECENT_AIRPORTS][5];     // 빈 문자열 = 없음. 앞쪽이 최근
+} recent_airports_t;
+
+// 순수 함수 (recent_airports.c, 단위 테스트): code 를 맨 앞으로 옮긴다 (중복 제거, 넘치면 가장 오래된 것 삭제).
+// 목록이 바뀌었으면 true. code 가 비었거나 4자를 넘으면 아무것도 하지 않는다.
+bool recent_airports_push(recent_airports_t *r, const char *code);
+
+esp_err_t settings_get_recent_airports(recent_airports_t *out);   // 저장된 것이 없으면 빈 목록 + ESP_OK
+esp_err_t settings_add_recent_airport(const char *code);          // 바뀐 경우에만 NVS 에 쓴다
+
 // 웹 설정 페이지 접속 PIN (6자리 숫자). 처음 호출할 때 무작위로 만들어 NVS 에 저장한다.
 esp_err_t settings_get_web_pin(char *out, size_t size);    // size >= 7
 

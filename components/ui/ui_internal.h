@@ -103,6 +103,23 @@ void      ui_map_project(const ui_map_proj_t *p, double wx0, double wy0, float *
 void      ui_aircraft_layer_create(lv_obj_t *parent, int32_t w, int32_t h);
 void      ui_aircraft_layout(void);                     // 지도가 움직였을 때 (map_view relayout)
 void      ui_aircraft_set_trails(bool show);
+// 지도 탭 (지도 뷰 좌표). 아이콘 근처면 그 항공기를 선택하고 true. 빈 곳이면 선택을 풀고 false
+bool      ui_aircraft_tap(int32_t x, int32_t y);
+void      ui_aircraft_select(const char *hex);          // NULL = 선택 해제 (상세 패널도 닫힘)
+
+// 지도 오른쪽을 가리는 폭 (상세 패널). 버튼과 출처 표기를 그만큼 왼쪽으로 옮긴다
+void      ui_map_set_right_inset(int32_t px);
+
+// 상세 패널 (detail_panel.c): 지도 뷰(parent) 오른쪽에서 밀려 나오는 폭 UI_DETAIL_W 패널
+#define UI_DETAIL_W         260
+void      ui_detail_panel_create(lv_obj_t *parent);
+// 선택한 항공기의 새 데이터. a == NULL: 응답에서 빠짐 (마지막 데이터를 "수신 끊김"으로 유지)
+void      ui_detail_panel_show(const aircraft_t *a, bool faded);
+void      ui_detail_panel_hide(void);
+
+// 공항 입력 화면 (page_airport_input.c): 상태 표시줄의 공항 이름을 탭하면 레이더 화면 위에 연다
+void      ui_airport_input_open(void);
+void      ui_airport_input_result(bool ok, int reason);  // APP_EVT_AIRPORT_UPDATED / _ERROR (reason: airport_db_result_t)
 // 고도별 아이콘 색 (ui_theme.c): 지상 회색, <10,000ft 초록, <25,000ft 노랑, 그 이상 파랑. 비상이면 빨강
 lv_color_t ui_aircraft_color(const aircraft_t *a);
 void      ui_ota_popup_show(const ota_release_t *rel);

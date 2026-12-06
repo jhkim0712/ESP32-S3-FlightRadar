@@ -1,5 +1,4 @@
-// 레이더 화면: 지도(map_view.c) + 항공기 레이어(4단계) + 상세 패널(5단계).
-// 지금은 지도 위 왼쪽 위에 받은 항공기 수만 표시한다.
+// 레이더 화면: 지도(map_view.c, 항공기 레이어 포함) + 왼쪽 위 항공기 수 + 상세 패널(detail_panel.c).
 
 #include "ui_internal.h"
 
@@ -33,5 +32,7 @@ lv_obj_t *ui_radar_create(void)
     lv_obj_set_style_radius(count, 6, 0);
     lv_obj_align(count, LV_ALIGN_TOP_LEFT, UI_GAP, UI_GAP);
     lv_subject_add_observer_obj(&ui_subj_aircraft, aircraft_cb, count, NULL);
+
+    ui_detail_panel_create(map);   // 항공기를 탭하면 오른쪽에서 열림 (지도 위 다른 요소보다 위)
     return scr;
 }
