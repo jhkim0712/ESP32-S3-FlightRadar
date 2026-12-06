@@ -3,6 +3,7 @@
 #include "ui_internal.h"
 
 #include <string.h>
+#include "ac_track.h"
 
 #define FONT_KR_PATH        "S:" STORAGE_LFS_MOUNT_POINT "/fonts/NotoSansKR-subset.ttf"   // S: = LVGL stdio 드라이버
 
@@ -138,4 +139,18 @@ static void free_user_data_cb(lv_event_t *e)
 void ui_free_user_data_on_delete(lv_obj_t *obj)
 {
     lv_obj_add_event_cb(obj, free_user_data_cb, LV_EVENT_DELETE, NULL);
+}
+
+lv_color_t ui_aircraft_color(const aircraft_t *a)
+{
+    if (ac_is_emergency(a)) {
+        return UI_COLOR_ALERT;
+    }
+    if (a->on_ground) {
+        return UI_COLOR_AC_GROUND;
+    }
+    if (a->alt_ft < UI_AC_ALT_LOW_FT) {
+        return UI_COLOR_AC_LOW;
+    }
+    return a->alt_ft < UI_AC_ALT_MID_FT ? UI_COLOR_AC_MID : UI_COLOR_AC_HIGH;
 }

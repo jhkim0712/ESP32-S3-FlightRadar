@@ -23,10 +23,11 @@ ESP32-S3-FlightRadar/
 │   ├── storage/    ✅ LittleFS(/storage: 폰트, 공항 표), NVS 설정, 웹 PIN
 │   ├── net/        ✅ Wi-Fi(자동 재연결), SNTP(KST), HTTPS GET → PSRAM 버퍼
 │   ├── services/   ✅ net_worker (공항 조회, 항공기 폴링, 오류 처리, OTA), adsb_client, adsb_parse, airport_db
-│   ├── map/        ✅ geo(좌표 변환), tile_cache(LRU), tile_loader(SD 읽기 태스크)
+│   ├── map/        ✅ geo(좌표 변환), ac_track(항공기 추적 표: 외삽·항적·사라짐), tile_cache(LRU), tile_loader(SD 읽기 태스크)
 │   ├── ota/        ✅ GitHub Releases OTA + 롤백
 │   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 레이더 화면 + 지도(map_view: 타일·격자·공항·활주로·축척·드래그·줌), 설정 화면, OTA 팝업
-│   │               ⏳ 항공기 레이어, 상세 패널, 공항 입력 화면
+│   │               ✅ 항공기 레이어(aircraft_layer: 객체 풀, 아이콘 회전·색, 라벨, 1초 외삽, 항적)
+│   │               ⏳ 상세 패널, 공항 입력 화면
 │   └── web/        ✅ 웹 설정 (http://flight-radar.local, PIN 인증, REST API)
 ├── assets/fonts/   # LittleFS 이미지로 굽는 한글 TTF (Noto Sans KR 서브셋)
 ├── tools/          # make_fonts.py, make_airports.py, make_tiles.py
@@ -38,7 +39,7 @@ ESP32-S3-FlightRadar/
 
 ```
 main ──► ui ──► board
-          │ ├─► map (geo, tile_cache, tile_loader)
+          │ ├─► map (geo, ac_track, tile_cache, tile_loader)
           │ └─► app_core ◄── services (adsb_client, airport_db, net_worker) ──► map(geo)
           │                       │
           └──────────────────────►net ◄── ota
@@ -133,9 +134,23 @@ web ──► app_core, storage, net, ota, board
 | 5xx / 통신 / JSON | `SERVER_ERROR` / `NET_ERROR` / `PARSE_ERROR` | 백오프(폴링 주기보다 짧지 않게). 마지막 데이터는 `stale` 표시와 함께 유지 |
 | 공항 표에 없음 / 표 파일 없음 | `AIRPORT_NOT_FOUND` / `NO_AIRPORT_DB` | `APP_EVT_AIRPORT_ERROR`. 화면에서 고른 공항이면 이전 공항 유지 |
 
+## 항공기 레이어 (`ui/aircraft_layer.c` + `map/ac_track.c`)
+
+- **추적 표** (`ac_track`, 순수 C, LVGL 힙 = PSRAM 약 45KB): `APP_EVT_AIRCRAFT_UPDATED` 마다 스냅샷을 hex 기준으로 합칩니다.
+  같은 항공기는 같은 칸을 유지하고, 칸 i 는 LVGL 객체 풀의 칸 i(아이콘 + 라벨, `APP_MAX_AIRCRAFT` 개를 미리 생성)와 짝입니다.
+  응답에서 빠지면 `missed` 를 올려 2회 폴링 동안 반투명, 그 뒤 칸을 비웁니다. 표가 차면 사라지는 중인 칸을 새 항공기에 줍니다.
+- **외삽**: 위치의 나이(응답 시각 - `ts_utc`)만큼 앞선 시각을 기준으로 잡고, 1초 타이머마다 `track`·`gspeed` 로 직진 위치를 구합니다
+  (지상·방위 없음·속도 0 이면 그대로, 최대 60초). 위치는 줌 0 월드 픽셀로 보관해 화면 좌표 변환은 곱셈·뺄셈만 합니다
+  (`ui_map_projection` / `ui_map_project`).
+- **아이콘**: 24x24 A8 비행기 모양을 부팅 때 다각형에서 그리고(4x4 슈퍼샘플링), `image_recolor` 로 고도별 색, `lv_image_set_rotation` 으로 회전.
+  색·회전·투명도·라벨 글자는 바뀐 경우에만 LVGL 을 부릅니다.
+- **항적**: 칸마다 받은 실제 위치 20점 링 버퍼 + 마지막 선분은 지금(외삽) 위치까지. 지도 전체를 덮는 투명 객체의 `DRAW_MAIN` 에서
+  `lv_draw_line` 으로 그립니다. 3px 미만 선분은 합치고 화면 밖 선분은 건너뛰며, 드래그 중에는 그리지 않습니다.
+
 ## 단위 테스트 (`test/`)
 
-순수 로직(`adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator)은 ESP-IDF 에 의존하지 않습니다.
+순수 로직(`adsb_parse.c`: readsb JSON·거리순 선택·영역 필터, `airport_db.c`: 공항 표 한 줄 해석, `map/geo.c`: Web Mercator,
+`map/ac_track.c`: 스냅샷 합치기·외삽·항적)은 ESP-IDF 에 의존하지 않습니다.
 `test/` 는 이 파일만 컴파일하는 IDF Unity 테스트 앱이고, `test/fixtures/` 의 응답 예시(공식 사양 예시 + 직접 만든 예외 사례)를
 펌웨어에 넣어 검증합니다.
 

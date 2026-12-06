@@ -7,6 +7,7 @@
 #include "lvgl.h"
 #include "esp_err.h"
 #include "app_storage.h"
+#include "app_types.h"
 #include "ota.h"
 #include "tile_cache.h"
 
@@ -37,6 +38,14 @@ void ui_fmt_date(char *buf, size_t size, const struct tm *tm, bool long_form);
 #define UI_COLOR_ACCENT     lv_color_hex(0x3DA9FC)
 #define UI_COLOR_WARM       lv_color_hex(0xFFB000)
 #define UI_COLOR_ALERT      lv_color_hex(0xFF5B5B)
+
+// 항공기 아이콘 (고도별)
+#define UI_COLOR_AC_GROUND  lv_color_hex(0x9AA4AE)
+#define UI_COLOR_AC_LOW     lv_color_hex(0x3FD27A)      // < 10,000 ft
+#define UI_COLOR_AC_MID     lv_color_hex(0xF2C94C)      // < 25,000 ft
+#define UI_COLOR_AC_HIGH    lv_color_hex(0x56B4FF)      // 그 이상
+#define UI_AC_ALT_LOW_FT    10000
+#define UI_AC_ALT_MID_FT    25000
 
 // ---- 데이터 subject (LVGL observer). 서비스 이벤트 → ui_core 가 갱신 ----
 extern lv_subject_t ui_subj_time;       // int: epoch seconds (1초마다)
@@ -77,6 +86,25 @@ void      ui_status_notice(const char *text, uint32_t ms);  // 상태 표시줄�
 // 지도 뷰 (map_view.c): parent 안에 w x h 지도를 만든다. 지도 중심·줌은 화면을 다시 만들어도 유지된다.
 lv_obj_t *ui_map_create(lv_obj_t *parent, int32_t w, int32_t h);
 void      ui_map_tile_ready(const tile_ready_t *r);     // APP_EVT_TILE_READY
+
+// 지도 투영: 줌 0 월드 픽셀 (wx0, wy0) → 지도 뷰 안의 화면 좌표 = wx0 * scale - ox (경도 방향은 world 로 감싼다)
+typedef struct {
+    int     zoom;
+    double  scale;          // 2^zoom
+    double  cx, cy;         // 화면 중심의 월드 픽셀 (줌 zoom)
+    double  world;          // 줌 zoom 의 월드 폭 (px)
+    int32_t w, h;           // 지도 뷰 크기
+    bool    moving;         // 드래그 중 (무거운 그리기는 생략)
+} ui_map_proj_t;
+bool      ui_map_projection(ui_map_proj_t *p);         // 지도 화면이 없으면 false
+void      ui_map_project(const ui_map_proj_t *p, double wx0, double wy0, float *sx, float *sy);
+
+// 항공기 레이어 (aircraft_layer.c): 지도 뷰(parent) 안에 객체 풀을 만든다. 추적 표는 화면을 다시 만들어도 유지된다.
+void      ui_aircraft_layer_create(lv_obj_t *parent, int32_t w, int32_t h);
+void      ui_aircraft_layout(void);                     // 지도가 움직였을 때 (map_view relayout)
+void      ui_aircraft_set_trails(bool show);
+// 고도별 아이콘 색 (ui_theme.c): 지상 회색, <10,000ft 초록, <25,000ft 노랑, 그 이상 파랑. 비상이면 빨강
+lv_color_t ui_aircraft_color(const aircraft_t *a);
 void      ui_ota_popup_show(const ota_release_t *rel);
 void      ui_ota_popup_progress(int percent);
 void      ui_ota_popup_done(esp_err_t result);

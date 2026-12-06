@@ -9,10 +9,11 @@ set(fixtures
 )
 
 idf_component_register(
-    SRCS "test_main.c" "test_adsb_parse.c" "test_airport_geo.c"
+    SRCS "test_main.c" "test_adsb_parse.c" "test_airport_geo.c" "test_ac_track.c"
          "../../components/services/adsb_parse.c"
          "../../components/services/airport_db.c"
          "../../components/map/geo.c"
+         "../../components/map/ac_track.c"
     INCLUDE_DIRS "." "../../components/services/include" "../../components/map/include"
                  "../../components/app_core/include"
     REQUIRES unity

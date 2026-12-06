@@ -5,6 +5,7 @@
 // 타일 픽셀은 tile_cache 가 갖고 있고, 화면에 붙인 타일은 acquire 로 고정했다가 떼어낼 때 release 한다.
 // 캐시에 없는 타일은 APP_EVT_REQ_TILES 로 tile_loader 에 요청하고, APP_EVT_TILE_READY 가 오면 붙인다.
 // 이동·줌이 끝나고 500ms 뒤 화면 영역(+10%)을 APP_EVT_REQ_VIEW_CHANGED 로 net_worker 에 알린다.
+// 항공기 레이어(aircraft_layer.c)는 ui_map_projection() 으로 같은 좌표계를 쓰고, relayout() 때 함께 옮겨진다.
 //
 // 지도 상태(중심, 줌)는 static 이라 화면을 다시 만들어도(언어 변경 등) 유지된다.
 // 모든 함수는 LVGL 태스크에서 호출한다.
@@ -61,6 +62,7 @@ static lv_timer_t *s_view_timer;
 static tile_request_t s_last_req;
 
 // 드래그 / 더블 탭
+static bool     s_dragging;
 static int32_t  s_drag_total;
 static uint32_t s_last_tap_ms;
 static lv_point_t s_last_tap;
@@ -316,7 +318,36 @@ static void relayout(void)
     layout_tiles();
     layout_airport();
     layout_scale();
+    ui_aircraft_layout();
     lv_obj_invalidate(s_root);   // 격자(직접 그림)도 다시
+}
+
+bool ui_map_projection(ui_map_proj_t *p)
+{
+    if (!s_root) {
+        return false;
+    }
+    p->zoom = s_zoom;
+    p->scale = ldexp(1.0, s_zoom);
+    p->cx = s_cx;
+    p->cy = s_cy;
+    p->world = world();
+    p->w = s_w;
+    p->h = s_h;
+    p->moving = s_dragging;
+    return true;
+}
+
+void ui_map_project(const ui_map_proj_t *p, double wx0, double wy0, float *sx, float *sy)
+{
+    double dx = wx0 * p->scale - p->cx;
+    if (dx < -p->world / 2) {          // 날짜변경선 건너편이 더 가까우면 그쪽으로
+        dx += p->world;
+    } else if (dx > p->world / 2) {
+        dx -= p->world;
+    }
+    *sx = (float)(dx + p->w / 2.0);
+    *sy = (float)(wy0 * p->scale - p->cy + p->h / 2.0);
 }
 
 // 이동·줌이 끝나고 잠시 뒤 한 번: 화면 영역을 net_worker 에 알린다
@@ -404,14 +435,16 @@ static void on_map_event(lv_event_t *e)
         lv_indev_get_vect(indev, &v);
         if (v.x || v.y) {
             s_drag_total += LV_ABS(v.x) + LV_ABS(v.y);
+            s_dragging = true;
             s_cx -= v.x;
             s_cy -= v.y;
             clamp_center();
             relayout();
         }
-    } else if (code == LV_EVENT_RELEASED) {
+    } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        s_dragging = false;
         if (s_drag_total > 0) {
-            view_changed();
+            view_changed();   // 드래그 중 생략한 항적도 다시 그린다
         }
     } else if (code == LV_EVENT_SHORT_CLICKED && indev && s_drag_total < TAP_SLOP_PX) {
         lv_point_t p;
@@ -506,6 +539,7 @@ static void on_root_deleted(lv_event_t *e)
         s_view_timer = NULL;
     }
     memset(&s_last_req, 0, sizeof(s_last_req));
+    s_dragging = false;
     s_root = NULL;
 }
 
@@ -588,6 +622,8 @@ lv_obj_t *ui_map_create(lv_obj_t *parent, int32_t w, int32_t h)
     lv_obj_set_style_border_width(s_marker, 3, 0);
     lv_obj_remove_flag(s_marker, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_marker, LV_OBJ_FLAG_HIDDEN);
+
+    ui_aircraft_layer_create(s_root, w, h);   // 항적·아이콘·라벨 (버튼·표기 아래)
 
     // 오른쪽 버튼: [+] [-] [공항으로]
     lv_obj_t *btns = lv_obj_create(s_root);

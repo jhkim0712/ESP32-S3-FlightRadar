@@ -215,7 +215,7 @@ storage (settings, LittleFS) : 모두가 사용 가능
 |---|---|---|
 | `services/` | `adsb_client.c`, `adsb_parse.c`, `airport_db.c` | 제공자별 URL 조립·요청, readsb JSON 파싱 → `aircraft_t[]`, 공항 표 조회 → `airport_t`. LVGL 을 모른다 |
 | | `net_worker.c` | 단일 태스크에서 직렬 처리: 공항 조회 → 항공기 폴링 → OTA 확인. 백오프 |
-| `map/` | `geo.c`, `tile_cache.c`, `tile_loader.c` | 좌표 변환, 타일 LRU, SD 읽기 태스크 |
+| `map/` | `geo.c`, `ac_track.c`, `tile_cache.c`, `tile_loader.c` | 좌표 변환, 항공기 추적 표(외삽·항적·사라짐), 타일 LRU, SD 읽기 태스크 |
 | `app_core/` | `app_state.c` | `airport_t`, 항공기 스냅샷(더블 버퍼), 지도 뷰 상태, API 상태 |
 | `ui/` | `ui_core.c`, `status_bar.c`, `pages/page_radar.c`, `pages/page_airport_input.c`, `pages/page_settings.c`, `aircraft_layer.c`, `detail_panel.c` | 화면 |
 

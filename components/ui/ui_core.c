@@ -63,6 +63,7 @@ static void bump(lv_subject_t *s)
 
 void ui_settings_applied(const app_settings_t *s)
 {
+    ui_aircraft_set_trails(s->show_trails);
     if (strcmp(s_airport, s->airport_code) != 0) {
         strlcpy(s_airport, s->airport_code, sizeof(s_airport));
         bump(&ui_subj_airport);
