@@ -1,6 +1,11 @@
 # Push a version tag (e.g. v0.2.0) -> build with ESP-IDF -> GitHub Release.
 # Devices check releases/latest and install the flight_radar.bin asset (OTA).
-# The other files are for flashing a new board over USB (see README).
+# The other files are for flashing a new board over USB (see README):
+#   flight_radar_full_16MB.bin  one image for offset 0x0 (erases saved settings)
+#   bootloader.bin, partition-table.bin, ota_data_initial.bin, flight_radar.bin, storage.bin
+#                               separate images (offsets in README)
+# OTA only replaces the app. The LittleFS image (fonts, airport table) changes
+# only when storage.bin is flashed over USB.
 name: Release
 
 on:
@@ -20,18 +25,28 @@ jobs:
       - name: Set firmware version from tag
         run: echo "${GITHUB_REF_NAME#v}" > version.txt
 
-      - name: Build
+      - name: Build firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: v6.1
           target: esp32s3
           path: .
+          command: idf.py build && idf.py merge-bin
+
+      # Pure-logic unit tests run on the board; here we only make sure they still build.
+      - name: Build unit test app
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1
+          target: esp32s3
+          path: test
 
       - name: Collect release files
         run: |
           mkdir dist
           cp build/flight_radar.bin build/storage.bin build/ota_data_initial.bin dist/
           cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin dist/
+          cp build/merged-binary.bin dist/flight_radar_full_16MB.bin
 
       - name: Publish release
         uses: softprops/action-gh-release@v2

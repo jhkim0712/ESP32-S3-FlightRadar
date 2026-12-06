@@ -99,7 +99,7 @@ GPIO19/20 (USB 또는 CAN), GPIO43/44 (UART0 콘솔), GPIO15/16 (RS485). GPIO0/4
 | 내부 파일시스템 | **joltwallet/littlefs** | Registry |
 | SD 카드 | `sdspi` + FATFS | IDF 내장 |
 | 한글 폰트 | LVGL **Tiny TTF** + Noto Sans KR 서브셋 (LittleFS) | LVGL |
-| 지도 타일 | PC 에서 RGB565 raw 로 변환해 SD 카드에 저장 (기기에서 PNG 디코딩 안 함) | 3단계 `tools/make_tiles.py` |
+| 지도 타일 | PC 에서 RGB565 raw 로 변환해 SD 카드에 저장 (기기에서 PNG 디코딩 안 함) | `tools/make_tiles.py` |
 
 ## 1.4 요구사항 검토 결과
 
