@@ -8,6 +8,10 @@
 //      요청하고, 화면 영역 밖은 버린 뒤 가까운 순으로 max_aircraft 대를 app_state 더블 버퍼로 넘긴다.
 //      영역은 APP_EVT_REQ_VIEW_CHANGED 로 받은 값, 없으면 공항 중심 + 기본 줌의 화면 크기 + 10%.
 //   3. 펌웨어 업데이트 확인: CONFIG_APP_OTA_CHECK_INTERVAL_H 마다. 설치(APP_EVT_REQ_OTA_START)는 가장 먼저 처리한다.
+//   4. 온라인 지도 타일 (CONFIG_APP_MAP_ONLINE_TILES): tile_loader 의 받을 목록(화면에 보이는 타일)에서
+//      한 번에 하나씩 받는다. 항공기·OTA 요청이 먼저이고, 그 전에 타일 연결을 닫아 TLS 세션을 하나로 유지한다.
+//      폴링이 멈춘 동안(설정 화면, 화면 꺼짐)에는 지도를 보고 있지 않으므로 받지 않는다.
+//      429/5xx/통신 오류는 30초부터 두 배씩 최대 10분, 401/403 은 1시간 쉼, 404 등은 그 타일만 10분 동안 건너뜀.
 //
 // 폴링을 멈추는 경우: Wi-Fi 끊김, 400/404, UI 가 APP_EVT_REQ_PAUSE 로 알린 이유(설정 화면, 화면 꺼짐 예약).
 // 멈춤이 풀리면 바로 다시 요청하되, 마지막 요청에서 SETTINGS_POLL_MIN_S(5초)는 띄운다.
@@ -37,6 +41,8 @@
 #include "geo.h"
 #include "net.h"
 #include "ota.h"
+#include "tile_fetch.h"
+#include "tile_loader.h"
 #include "sdkconfig.h"
 
 #define NOTIFY_REFRESH      BIT0
@@ -47,6 +53,7 @@
 #define NOTIFY_VIEW         BIT5    // s_view 에 새 영역
 #define NOTIFY_WIFI         BIT6
 #define NOTIFY_PAUSE        BIT7    // s_pause 가 바뀜
+#define NOTIFY_TILES        BIT8    // tile_loader 에 받을 타일이 생김
 
 #define AIRPORT_DB_PATH     STORAGE_LFS_MOUNT_POINT "/airports.tsv"
 #define OTA_RETRY_MS        (30 * 60 * 1000)
@@ -57,6 +64,11 @@
 #define TASK_STACK          (10 * 1024)   // TLS 핸드셰이크(ECDHE) + esp_https_ota 호출 깊이. 내부 RAM
 #define STACK_WARN_BYTES    1536
 #define HEAP_LOG_EVERY      60            // 폴링 n 회마다 남은 메모리 기록 (누수 확인)
+#define TILE_BACKOFF_MIN_S  30
+#define TILE_BACKOFF_MAX_S  600
+#define TILE_DENIED_S       3600
+#define TILE_FAIL_MAX       16            // 404 등으로 실패한 타일 기억
+#define TILE_RETRY_MS       (10 * 60 * 1000)
 
 // 지도 화면이 아직 영역을 알려 주지 않았을 때 쓰는 기본 화면 크기 (800x480 - 상태 표시줄)
 #define DEFAULT_VIEW_W      800
@@ -83,7 +95,19 @@ typedef struct {
     int64_t        last_poll;        // 마지막 항공기 요청 시각 (ms, 0 = 없음)
     int64_t        next_poll, next_ota;
     unsigned       polls;
+    bool           tiles_pending;    // tile_loader 의 받을 목록이 비어 있지 않을 수 있음
+    int64_t        next_tile;        // 타일 요청 백오프 (ms)
+    int            tile_backoff_s;
+    unsigned       tiles_got;
 } worker_t;
+
+typedef struct {
+    tile_id_t id;
+    int64_t   at;
+} tile_fail_t;
+
+static tile_fail_t s_tile_fail[TILE_FAIL_MAX];   // worker 태스크만 사용
+static int         s_tile_fail_next;
 
 static int64_t now_ms(void)
 {
@@ -110,6 +134,9 @@ static void on_app_event(void *arg, esp_event_base_t base, int32_t id, void *dat
         break;
     case APP_EVT_REQ_OTA_START:
         xTaskNotify(s_task, NOTIFY_OTA_INSTALL, eSetBits);
+        break;
+    case APP_EVT_TILE_FETCH_PENDING:
+        xTaskNotify(s_task, NOTIFY_TILES, eSetBits);
         break;
     case APP_EVT_REQ_SET_AIRPORT:
         if (data) {
@@ -345,6 +372,75 @@ static void apply_pause(worker_t *w, uint32_t paused)
     publish_status(w);
 }
 
+// ---- 온라인 지도 타일 ----
+
+static bool tile_failed_recently(tile_id_t id)
+{
+    for (int i = 0; i < TILE_FAIL_MAX; i++) {
+        if (s_tile_fail[i].at && tile_id_eq(s_tile_fail[i].id, id) && now_ms() - s_tile_fail[i].at < TILE_RETRY_MS) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void tile_remember_fail(tile_id_t id)
+{
+    s_tile_fail[s_tile_fail_next] = (tile_fail_t){ .id = id, .at = now_ms() };
+    s_tile_fail_next = (s_tile_fail_next + 1) % TILE_FAIL_MAX;
+}
+
+// 타일을 받을 때인지 (Wi-Fi 는 따로 본다). 인증서 확인과 캐시 기한에 시각이 필요하다
+static bool tiles_wanted(const worker_t *w)
+{
+    return w->tiles_pending && !w->paused && tile_loader_online() && time_is_synced();
+}
+
+static void tile_backoff(worker_t *w, int seconds)
+{
+    w->next_tile = now_ms() + seconds * 1000LL;
+    tile_fetch_close();
+}
+
+// 받을 목록에서 하나를 받아 tile_loader 에 넘긴다
+static void fetch_tile(worker_t *w)
+{
+    tile_fetch_item_t it;
+    for (;;) {
+        if (!tile_loader_next_fetch(&it)) {
+            w->tiles_pending = false;
+            tile_fetch_close();   // 다 받았으면 연결(TLS 메모리)을 돌려준다
+            return;
+        }
+        if (!tile_failed_recently(it.id)) {
+            break;
+        }
+        tile_loader_fetch_done(it.id, 0, NULL, 0, 0, NULL);   // 건너뜀
+    }
+
+    tile_fetch_result_t r;
+    tile_fetch_get(&it, &r);
+    if (r.status == 200 || r.status == 304) {
+        w->tile_backoff_s = 0;
+        if (++w->tiles_got == 1) {
+            log_stack("first tile");
+        }
+    } else if (r.status == 401 || r.status == 403) {
+        ESP_LOGW(TAG, "tile server denied access (HTTP %d), no tiles for %d min", r.status, TILE_DENIED_S / 60);
+        tile_backoff(w, TILE_DENIED_S);
+    } else if (r.status == 429 || r.status >= 500 || r.status == 0) {
+        w->tile_backoff_s = w->tile_backoff_s ? w->tile_backoff_s * 2 : TILE_BACKOFF_MIN_S;
+        if (w->tile_backoff_s > TILE_BACKOFF_MAX_S) {
+            w->tile_backoff_s = TILE_BACKOFF_MAX_S;
+        }
+        ESP_LOGW(TAG, "tile request failed (HTTP %d), retry in %d s", r.status, w->tile_backoff_s);
+        tile_backoff(w, w->tile_backoff_s);
+    } else {
+        tile_remember_fail(it.id);   // 404 등: 이 타일만 잠시 건너뜀
+    }
+    tile_loader_fetch_done(it.id, r.status, r.body, r.len, r.max_age_s, r.etag);
+}
+
 static void worker(void *arg)
 {
     worker_t *w = calloc(1, sizeof(worker_t));
@@ -359,6 +455,9 @@ static void worker(void *arg)
         if (can_poll(w)) {
             next = min64(next, w->next_poll);
         }
+        if (tiles_wanted(w)) {
+            next = min64(next, w->next_tile);
+        }
         // 연결이 끊겨 있으면 APP_EVT_WIFI_CONNECTED(또는 OTA 설치 요청)가 깨울 때까지 기다린다
         int64_t wait = next == NEVER || !online ? MAX_WAIT_MS : next - now_ms();
         if (wait < 0) {
@@ -368,6 +467,7 @@ static void worker(void *arg)
         xTaskNotifyWait(0, UINT32_MAX, &bits, pdMS_TO_TICKS(wait > MAX_WAIT_MS ? MAX_WAIT_MS : wait));
 
         if (bits & NOTIFY_OTA_INSTALL) {
+            tile_fetch_close();
             ota_install();   // 성공하면 곧 재부팅, 네트워크가 없으면 바로 실패를 알린다
             log_stack("OTA install");
         }
@@ -407,6 +507,9 @@ static void worker(void *arg)
         if (bits & NOTIFY_WIFI && !w->halted) {
             w->next_poll = 0;
         }
+        if (bits & NOTIFY_TILES) {
+            w->tiles_pending = true;
+        }
 
         if (!wifi_mgr_is_connected()) {
             if (w->st.state == API_STATE_OK && !w->st.stale) {
@@ -416,13 +519,20 @@ static void worker(void *arg)
             continue;
         }
         if (can_poll(w) && now_ms() >= w->next_poll) {
+            tile_fetch_close();
             poll_aircraft(w);
         }
         if (now_ms() >= w->next_ota) {
+            tile_fetch_close();
             esp_err_t err = ota_check();   // 새 버전이면 APP_EVT_OTA_AVAILABLE
             w->next_ota = now_ms() + (err == ESP_OK || err == ESP_ERR_NOT_FOUND
                                       ? (int64_t)CONFIG_APP_OTA_CHECK_INTERVAL_H * 3600 * 1000 : OTA_RETRY_MS);
             log_stack("OTA check");
+        }
+        if (tiles_wanted(w) && now_ms() >= w->next_tile) {
+            fetch_tile(w);   // 하나만 받고 돌아가 항공기 폴링 시각을 먼저 확인한다
+        } else if (w->paused) {
+            tile_fetch_close();
         }
     }
 }

@@ -189,8 +189,11 @@ m/px   = 156543.03392 * cos(lat_rad) / n       // 축척 막대용
   - 진행률, 이미 있는 파일 건너뛰기, 요청 간 지연(기본 0.2초), User-Agent 지정.
 - 해당 타일이 SD 에 없으면 회색 격자 + 위경도선만 그린다(크래시 금지). 상태줄에 "지도 타일 없음" 1회 표시.
 
-**확장(2차, Kconfig `APP_MAP_ONLINE_TILES`)**: 타일이 없으면 net_worker 가 HTTPS 로 받아 SD 에 캐시.
-PNG 디코딩이 필요해지므로 이때만 `CONFIG_LV_USE_LODEPNG` 를 켜고, 디코딩 결과를 `.bin` 으로 저장해 다음부터는 raw 를 읽는다.
+**확장(Kconfig `APP_MAP_ONLINE_TILES`, 기본 꺼짐, 구현됨)**: 화면에 보이는 타일이 SD 에 없으면 net_worker 가 HTTPS 로 한 장씩 받아
+SD 에 `.bin` + `.meta`(캐시 기한, ETag)로 저장한다. 기본 서버는 OSM 타일 서버이며 그 [타일 정책](https://operations.osmfoundation.org/policies/tiles/)
+(보이는 타일만, 미리 받기 금지, 고유 User-Agent, 최소 7일 캐시, 표기)을 지킨다. PNG 디코딩은 LVGL lodepng 대신
+`components/map/png_tile.c`(ROM tinfl 사용, LVGL 비의존, 단위 테스트 있음)가 하므로 `CONFIG_LV_USE_LODEPNG` 는 계속 끈다.
+PC 에서 만든 타일(`.meta` 없음)은 다시 받지 않는다. 자세한 동작: `docs/03-map-tiles.md` 8장.
 
 ### 6.3 타일 캐시 (`components/map/tile_cache.c`)
 

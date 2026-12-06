@@ -27,7 +27,8 @@ typedef enum {
     APP_EVT_AIRPORT_ERROR,       // data: int airport_db_result_t (1 = 표에 없음, 2 = 공항 표 파일 없음)
     APP_EVT_AIRCRAFT_UPDATED,    // 항공기 스냅샷 교체됨 → app_state_aircraft_lock()
     APP_EVT_API_STATUS,          // app_state_get_api_status()
-    APP_EVT_TILE_READY,          // data: 타일 z/x/y (3단계)
+    APP_EVT_TILE_READY,          // data: tile_ready_t (tile_cache.h)
+    APP_EVT_TILE_FETCH_PENDING,  // 온라인 타일: tile_loader 의 받을 목록이 생김 → net_worker 가 tile_loader_next_fetch
     APP_EVT_OTA_AVAILABLE,       // data: ota_release_t (ota.h) → 팝업 (태그마다 한 번)
     APP_EVT_OTA_PROGRESS,        // data: int 0..100
     APP_EVT_OTA_DONE,            // data: esp_err_t

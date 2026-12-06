@@ -22,8 +22,9 @@ ESP32-S3-FlightRadar/
 │   ├── app_core/   ✅ 공유 상태 + APP_EVENT 이벤트 정의
 │   ├── storage/    ✅ LittleFS(/storage: 폰트, 공항 표), NVS 설정, 웹 PIN
 │   ├── net/        ✅ Wi-Fi(자동 재연결), SNTP(KST), HTTPS GET → PSRAM 버퍼
-│   ├── services/   ✅ net_worker (공항 조회, 항공기 폴링, 오류 처리, OTA), adsb_client, adsb_parse, airport_db
-│   ├── map/        ✅ geo(좌표 변환), ac_track(항공기 추적 표: 외삽·항적·사라짐), tile_cache(LRU), tile_loader(SD 읽기 태스크)
+│   ├── services/   ✅ net_worker (공항 조회, 항공기 폴링, 오류 처리, OTA, 온라인 타일 받기), adsb_client, adsb_parse, airport_db, tile_fetch
+│   ├── map/        ✅ geo(좌표 변환), ac_track(항공기 추적 표: 외삽·항적·사라짐), tile_cache(LRU), tile_loader(SD 읽기·온라인 타일 저장 태스크),
+│   │                  png_tile(PNG → RGB565, ROM tinfl)
 │   ├── ota/        ✅ GitHub Releases OTA + 롤백
 │   ├── ui/         ✅ LVGL 포팅, 상태 표시줄, 레이더 화면 + 지도(map_view: 타일·격자·공항·활주로·축척·드래그·줌), 설정 화면, OTA 팝업
 │   │               ✅ 항공기 레이어(aircraft_layer: 객체 풀, 아이콘 회전·색, 라벨, 1초 외삽, 항적)
@@ -32,7 +33,7 @@ ESP32-S3-FlightRadar/
 │   └── web/        ✅ 웹 설정 (http://flight-radar.local, PIN 인증, REST API)
 ├── assets/fonts/   # LittleFS 이미지로 굽는 한글 TTF (Noto Sans KR 서브셋)
 ├── tools/          # make_fonts.py, make_airports.py, make_tiles.py
-├── test/           # 순수 로직 단위 테스트 앱 (IDF Unity) + fixtures/ (ADS-B 응답, 공항 표 예시)
+├── test/           # 순수 로직 단위 테스트 앱 (IDF Unity) + fixtures/ (ADS-B 응답, 공항 표, PNG 타일 예시)
 └── docs/
 ```
 
@@ -62,6 +63,7 @@ web ──► app_core, storage, net, ota, board
 | | `APP_EVT_AIRPORT_UPDATED` / `APP_EVT_AIRPORT_ERROR` | — / int `airport_db_result_t` | ✅ |
 | | `APP_EVT_AIRCRAFT_UPDATED`, `APP_EVT_API_STATUS` | — (`app_state` 에서 읽음) | ✅ |
 | | `APP_EVT_TILE_READY` | `tile_ready_t` (z/x/y, 찾았는지) | ✅ |
+| map → 서비스 | `APP_EVT_TILE_FETCH_PENDING` | — (온라인 타일: 받을 목록이 생김 → net_worker 가 `tile_loader_next_fetch` 로 꺼내고 `tile_loader_fetch_done` 으로 돌려줌) | ✅ (Kconfig `APP_MAP_ONLINE_TILES`) |
 | | `APP_EVT_OTA_AVAILABLE` / `_PROGRESS` / `_DONE` | `ota_release_t` / int / `esp_err_t` | ✅ |
 | UI → 서비스 | `APP_EVT_REQ_SET_AIRPORT` | `char[5]` 공항 코드 (조회 성공 뒤 설정에 저장) | ✅ 공항 입력 화면 → net_worker |
 | | `APP_EVT_REQ_VIEW_CHANGED` | `geo_bounds_t` (화면 +10%, 이동이 멈추고 500ms 뒤 1회) | ✅ |
@@ -76,9 +78,9 @@ web ──► app_core, storage, net, ota, board
 | 태스크 | 코어 | 우선순위 | 스택 | 비고 |
 |---|---|---|---|---|
 | Wi-Fi/lwIP (시스템) | 0 | | | |
-| `net_worker` | 0 | 5 | 10KB 내부 RAM | ADS-B·OTA HTTPS 직렬 처리, 공항 표 조회 |
+| `net_worker` | 0 | 5 | 10KB 내부 RAM | ADS-B·OTA·온라인 타일 HTTPS 직렬 처리 (TLS 세션 1개), 공항 표 조회 |
 | `lvgl` (esp_lvgl_port) | 1 | 4 | 12KB 내부 RAM | 렌더링 (Tiny TTF 가 flash 를 읽으므로 PSRAM 스택 불가) |
-| `tile_loader` | 1 | 2 | 4KB | SD → PSRAM 타일 |
+| `tile_loader` | 1 | 2 | 4KB (온라인 타일 켜면 6KB) | SD → PSRAM 타일, 온라인 타일 PNG 디코딩·SD 저장 |
 | `httpd` | 0 | 5 | 6KB | 웹 설정 (NVS 쓰기) |
 | `mdns` | 0 | 1 | PSRAM | |
 

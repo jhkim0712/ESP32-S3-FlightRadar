@@ -1,8 +1,9 @@
 # 지도 타일 만들기 (PC)
 
-기기는 지도를 인터넷에서 받지 않고 **microSD 카드에 미리 넣어 둔 타일**만 그립니다.
+기본 설정에서 기기는 지도를 인터넷에서 받지 않고 **microSD 카드에 미리 넣어 둔 타일**만 그립니다.
 이 문서는 PC 에서 타일을 만들어 SD 카드에 넣는 방법을 처음부터 끝까지 설명합니다.
 타일이 없어도 기기는 정상 동작하며, 지도 자리에 회색 격자와 위경도선을 그립니다.
+SD 에 없는 타일을 기기가 화면에 보일 때만 OpenStreetMap 에서 받게 할 수도 있습니다 (선택, [8장](#8-기기에서-바로-받기-온라인-타일-선택)).
 
 ```
  ① 타일 원본 (PNG)              ② tools/make_tiles.py           ③ microSD (FAT32)
@@ -21,10 +22,12 @@
 | **A. QGIS 로 OpenStreetMap 데이터를 직접 그리기** | 무료 | 문제 없음 (ODbL: 출처 표기만 하면 됨) | 중간 (처음 30–60분) | **개인용으로 권장** |
 | B. 오프라인 다운로드를 허용하는 유료 타일 서비스 | 유료 | 요금제가 대량 다운로드를 허용해야 함 | 쉬움 | 예쁜 지도 스타일이 꼭 필요할 때 |
 | C. 타일 없이 사용 | 없음 | — | — | 지도 배경 없이 격자만 |
+| D. 기기가 보이는 타일만 온라인으로 받기 (8장) | 무료 | OSM 타일 정책 범위 안에서만 (미리 받기 금지, 과도한 사용 시 차단) | 쉬움 (menuconfig) | 개인 1대, PC 작업 없이 쓰고 싶을 때. A 와 함께 써도 됨 |
 
 **쓰면 안 되는 것**
 - OpenStreetMap 공식 타일 서버(`tile.openstreetmap.org`): [타일 사용 정책](https://operations.osmfoundation.org/policies/tiles/)이
   대량 사전 다운로드를 금지합니다. `make_tiles.py` 도 이 주소는 거부합니다.
+  (기기가 **지금 화면에 보이는 타일만** 받아 캐시하는 D 방법은 정책이 허용하는 사용 방식입니다.)
 - Google·Naver·Kakao 등 웹 지도 화면을 긁어 오는 방식, 비공개 타일 주소.
 - 무료 요금제의 상용 타일 API 를 대량으로 받는 것. 2026-12 확인 기준:
   - [MapTiler Cloud 약관](https://www.maptiler.com/terms/cloud/): 서면 합의 없이 대량 다운로드와 서비스 밖으로의 내보내기 금지
@@ -250,7 +253,70 @@ py tools\make_tiles.py RKPC --out D:\sd_tiles --src-dir D:\qgis_tiles --attribut
 ```
 `attribution.txt` 는 마지막 실행의 문구로 덮어씁니다. 여러 제공자를 섞었다면 모든 출처를 한 줄에 적으세요.
 
-## 8. 문제 해결
+## 8. 기기에서 바로 받기 (온라인 타일, 선택)
+
+PC 작업 없이 쓰고 싶다면, SD 카드에 없는 타일을 **화면에 보일 때만** OpenStreetMap 타일 서버에서 받아
+SD 카드에 저장하도록 할 수 있습니다. 기본값은 꺼짐이고 펌웨어를 다시 빌드해야 켜집니다.
+
+### 8.1 켜기
+```powershell
+idf.py menuconfig
+#  Flight Radar Configuration → Map → [*] Fetch missing tiles from an online tile server
+#     Tile URL template        https://tile.openstreetmap.org/{z}/{x}/{y}.png  (기본값)
+#     Online tile attribution  (c) OpenStreetMap contributors
+#     [*] Darken downloaded tiles   (밝은 OSM 지도를 레이더용으로 어둡게)
+idf.py build
+idf.py -p COMx flash
+```
+- **SD 카드(FAT32)가 필요합니다.** 비어 있어도 되며 `tiles` 폴더는 기기가 만듭니다. 카드가 없으면 이 기능은 꺼집니다.
+- 부팅 로그에 `map tiles found + online, attribution "..."` 가 나오면 켜진 것입니다.
+- A 방법으로 만든 타일과 함께 쓸 수 있습니다. SD 에 있는 타일은 그대로 쓰고, 없는 곳만 받습니다.
+  PC 에서 만든 타일(`.meta` 파일 없음)은 절대 다시 받거나 덮어쓰지 않습니다.
+
+### 8.2 동작
+1. 지도가 화면에 그려질 때 필요한 타일(화면에 보이는 것만, 최대 24장) 중 SD 에 없는 것을 "받을 목록"에 넣습니다.
+   지도를 움직이면 목록을 새로 만들어, 화면을 벗어난 타일은 받지 않습니다.
+2. 네트워크 태스크(`net_worker`)가 목록에서 **한 장씩 차례로** 받습니다. 항공기 데이터 요청이 먼저이고,
+   그 전에 타일 연결을 닫아 HTTPS 연결은 항상 하나만 씁니다. 받는 동안에는 연결을 열어 두고 재사용합니다.
+3. PNG 를 기기에서 디코딩해(ESP32-S3 ROM 의 압축 해제 사용) RGB565 로 바꾸고, `/sdcard/tiles/{z}/{x}/{y}.bin` 과
+   캐시 정보 `{y}.meta` 를 저장한 뒤 화면에 붙입니다. 받는 동안 그 자리는 격자로 보입니다.
+4. 캐시 기한은 서버가 준 `Cache-Control: max-age` 와 **7일 중 긴 쪽**입니다. 기한이 지난 타일은 그대로 보여 주면서
+   `If-None-Match`(ETag)로 바뀌었는지만 확인하고, 바뀌지 않았으면(304) 기한만 늘립니다.
+5. 설정 화면이 열려 있거나 화면이 꺼져 있을 때(지도를 보고 있지 않을 때), Wi-Fi 가 끊겼거나 시각 동기화 전에는 받지 않습니다.
+
+| 응답 | 동작 |
+|---|---|
+| 200 / 304 | 저장 / 기한 갱신 |
+| 404 등 그 밖의 4xx | 그 타일만 10분 동안 건너뜀 |
+| 429, 5xx, 통신 오류 | 30초부터 두 배씩 최대 10분 쉬었다가 다시 |
+| 401 / 403 | 서버가 거부(차단) → 1시간 쉼. 로그 `tile server denied access` |
+
+### 8.3 OpenStreetMap 타일 정책 지키기 (반드시 읽기)
+[OSM 타일 사용 정책](https://operations.osmfoundation.org/policies/tiles/)(2026-12 확인)은 기부로 운영되는 서버를
+**사용자가 실제로 보고 있는 지도**에 쓰는 것만 허용합니다. 이 기능이 정책에 맞추는 부분과 사용자가 지킬 것:
+
+| 정책 | 이 펌웨어 | 사용자가 지킬 것 |
+|---|---|---|
+| 대량·사전 다운로드 금지 ("보고 있지 않은 타일을 미리 받는 것") | 화면에 보이는 타일만, 한 장씩 받음. 미리 받기 기능 없음 | SD 를 채우려고 지도를 일부러 구석구석 훑지 마세요. 넓은 범위가 필요하면 A 방법을 쓰세요 |
+| 오프라인 사용 목적의 다운로드 금지 | 받은 타일은 캐시로만 씀 | 받은 타일을 다른 기기·용도로 복사해 쓰지 마세요 |
+| 앱을 알 수 있는 고유한 User-Agent | `ESP32-FlightRadar/<버전> (+https://github.com/<OTA 저장소>)` (사용자·기기 정보 없음) | 펌웨어를 고쳐 배포한다면 OTA 저장소 설정(이 주소에 쓰임)을 자기 저장소로 바꾸세요 |
+| 캐시 헤더 존중, 못 하면 최소 7일 캐시 | max-age 와 7일 중 긴 쪽, 이후 조건부 요청 | — |
+| 지도에 "(c) OpenStreetMap contributors" 표기 | 지도 오른쪽 아래에 항상 표시 | 표기를 지우지 마세요 |
+| 과도한 사용은 예고 없이 차단, 서비스 보장 없음 | 403 이면 1시간 쉼 | 여러 대를 쓰거나 다른 사람에게 배포한다면 OSM 서버 대신 자체 타일 서버나 유료 제공자를 쓰세요 |
+
+- 정책은 HTTP/2 사용을 권장하지만 ESP-IDF 의 HTTP 클라이언트는 HTTP/1.1 만 지원합니다(연결 재사용으로 부담을 줄임).
+- 다른 서버를 쓰려면 `Tile URL template` 을 바꾸고(`{z}`, `{x}`, `{y}` 치환, 256x256 PNG, XYZ 방식),
+  `Online tile attribution` 을 그 제공자의 표기로 바꿉니다. 그 제공자가 기기 내 캐시를 허용하는지 약관을 확인하세요.
+  URL 에 API 키를 넣으면 펌웨어와 `sdkconfig` 에 남으므로 `sdkconfig` 를 공유·커밋하지 마세요.
+
+### 8.4 참고
+- 메모리: PNG 디코딩 중에만 PSRAM 약 0.4MB, 받는 동안 TLS 연결 1개(내부 RAM). 줌을 바꾸거나 처음 가는 곳은 한 장에 1초 안팎이 걸려
+  화면이 채워지는 데 몇 초가 걸립니다. 한 번 받은 곳은 SD 에서 바로 읽습니다.
+- 저장된 온라인 타일을 지우려면 PC 에서 SD 의 `tiles` 폴더 중 `.meta` 가 있는 타일을 지우면 됩니다 (전부 지워도 다시 받습니다).
+- `Darken downloaded tiles` 는 밝기를 뒤집되 색조를 유지합니다(흰 땅 → 거의 검정, 하늘색 바다 → 짙은 청록).
+  이미 받은 타일에는 적용되지 않으므로, 설정을 바꾸면 받은 타일(`.meta` 가 있는 것)을 지우세요.
+
+## 9. 문제 해결
 
 | 증상 | 원인과 해결 |
 |---|---|
@@ -266,9 +332,14 @@ py tools\make_tiles.py RKPC --out D:\sd_tiles --src-dir D:\qgis_tiles --attribut
 | `Pillow is required` | 2.1 의 `py -m pip install pillow` |
 | `airport XXXX not found` | 공항 표에 없는 코드 → `--lat --lon` 사용 |
 | 로그에 `... bytes (expected 131072)` | 복사 중 손상된 파일. 그 파일을 지우고 다시 복사 |
+| (온라인) 로그에 `online tiles need an SD card` | SD 카드가 없거나 FAT32 가 아님 |
+| (온라인) 타일이 계속 격자로 남음 | Wi-Fi·시각 동기화 확인. 로그에 `tile server denied access` 면 서버가 차단함 → 1시간 뒤 다시 시도, 사용량 줄이기 |
+| (온라인) 로그에 `PNG ... ESP_ERR_NOT_SUPPORTED` | 서버가 인터레이스·16비트 PNG 를 줌 → 다른 타일 서버 사용 |
 
-## 9. 파일 형식 (참고)
+## 10. 파일 형식 (참고)
 - 경로: `/sdcard/tiles/{z}/{x}/{y}.bin` — XYZ(구글·OSM 방식) 번호, Web Mercator(EPSG:3857), 줌 6–12
 - 내용: 256x256 픽셀 **RGB565 리틀엔디언**, 헤더 없음, 정확히 131,072 바이트 (`R5 G6 B5`, 하위 바이트 먼저)
 - `/sdcard/tiles/attribution.txt`: 첫 줄이 지도 화면의 저작권 표기 (없으면 menuconfig 의 `APP_MAP_ATTRIBUTION`)
 - 기기는 화면에 필요한 타일만 읽어 PSRAM 에 최대 24장 캐시합니다. 없는 타일은 격자로 그립니다.
+- (온라인 타일) `/sdcard/tiles/{z}/{x}/{y}.meta`: 기기가 받은 타일의 캐시 정보 한 줄 `<만료 유닉스 시각> <ETag 또는 ->`.
+  이 파일이 없는 타일은 PC 에서 만든 것으로 보고 다시 받지 않습니다.

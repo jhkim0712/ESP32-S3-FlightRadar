@@ -82,6 +82,45 @@ menu "Flight Radar Configuration"
                 Copyright notice shown on the map at all times. The first line
                 of /sdcard/tiles/attribution.txt (written by tools/make_tiles.py)
                 overrides it, so it matches the tile provider actually used.
+
+        config APP_MAP_ONLINE_TILES
+            bool "Fetch missing tiles from an online tile server"
+            default n
+            help
+                When a tile that is on screen is not on the SD card, download it
+                over HTTPS while the map is shown, convert it to RGB565 and save
+                it on the SD card (/sdcard/tiles) with its cache lifetime. Only
+                tiles that are visible are fetched, one at a time, never ahead
+                of time. Needs an SD card (FAT32). Tiles made on a PC (no .meta
+                file) are never replaced.
+                The default server is the OpenStreetMap tile server. Read its
+                usage policy (https://operations.osmfoundation.org/policies/tiles/)
+                before enabling: no bulk or offline downloading, heavy use may be
+                blocked without notice. See docs/03-map-tiles.md.
+
+        config APP_MAP_ONLINE_URL
+            string "Tile URL template"
+            depends on APP_MAP_ONLINE_TILES
+            default "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+            help
+                {z}, {x} and {y} are replaced. The server must return 256x256
+                PNG tiles in the XYZ (Web Mercator) scheme.
+
+        config APP_MAP_ONLINE_ATTRIBUTION
+            string "Online tile attribution"
+            depends on APP_MAP_ONLINE_TILES
+            default "(c) OpenStreetMap contributors"
+            help
+                Added to the map attribution when online tiles are enabled.
+                ASCII only (the map font has no copyright sign).
+
+        config APP_MAP_ONLINE_DARKEN
+            bool "Darken downloaded tiles"
+            depends on APP_MAP_ONLINE_TILES
+            default y
+            help
+                Invert the brightness of downloaded tiles (keeping the hue) so
+                aircraft icons stand out, like the dark tiles made on a PC.
     endmenu
 
     menu "OTA (GitHub Releases)"

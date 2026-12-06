@@ -22,6 +22,7 @@
 | 항공기 위치 (대체) | [adsb.lol](https://adsb.lol) | 현재 키 없음, 요청 한도는 서버 부하에 따라 달라짐 |
 | 공항·활주로 | [OurAirports](https://ourairports.com/data/) | 퍼블릭 도메인 |
 | 지도 타일 | 사용자가 고른 제공자 (`tools/make_tiles.py`) | 사전 다운로드를 허용하는 제공자·요금제만. 약관과 저작권 표기를 따르며, 표기는 지도 화면에 항상 표시합니다 |
+| 지도 타일 (온라인, 선택) | [OpenStreetMap 타일 서버](https://operations.osmfoundation.org/policies/tiles/) | menuconfig 로 켤 때만. 화면에 보이는 타일만 받아 캐시, 미리 받기 금지, 과도한 사용 시 차단될 수 있음 |
 
 - 이용 조건은 바뀔 수 있으니 사용 전에 각 사이트에서 확인하세요.
 - Flightradar24 공식 API 는 유료 구독이 필요해(피더용 무료 API 없음) 쓰지 않습니다. 웹사이트 내부 피드도 쓰지 않습니다.
@@ -111,7 +112,7 @@ idf.py -p COMx flash monitor
 
 ## 지도 타일 (SD 카드)
 지도는 PC 에서 만든 타일을 SD 카드(FAT32)의 `/tiles/{z}/{x}/{y}.bin`(256x256 RGB565 raw)에서 읽습니다
-(기기에서 네트워크·PNG 디코딩 없음). 타일이 없는 곳은 회색 격자와 위경도선만 그리고, 상태 표시줄에 "지도 타일 없음"을 한 번 알립니다.
+(기본 설정에서는 기기에서 네트워크·PNG 디코딩 없음). 타일이 없는 곳은 회색 격자와 위경도선만 그리고, 상태 표시줄에 "지도 타일 없음"을 한 번 알립니다.
 
 **자세한 절차: [docs/03-map-tiles.md](docs/03-map-tiles.md)** — 준비, 범위 확인, QGIS 로 직접 그리기, 타일 서비스 이용, SD 카드 넣기, 문제 해결
 
@@ -127,6 +128,9 @@ robocopy D:\sd_tiles F:\tiles /E /MT:8                                        # 
 ```
 - `attribution.txt` 첫 줄이 지도 오른쪽 아래에 항공기 데이터 출처와 함께 항상 표시됩니다 (ASCII 로, `©` 대신 `(c)`).
 - RKSI 기준 줌 6–12, 반경 150 km 는 약 2,200장, 270MB 입니다. 카드는 부팅 때만 인식하므로 넣은 뒤 기기를 다시 켭니다.
+- **온라인 타일(선택, 기본 꺼짐)**: menuconfig `Map → Fetch missing tiles from an online tile server` 를 켜면 SD 에 없는 타일을
+  화면에 보일 때만 OpenStreetMap 에서 한 장씩 받아 SD 에 저장합니다 (빈 FAT32 카드 필요). OSM 타일 정책상 미리 받기·대량 받기는
+  금지이고 개인 소량 사용만 적합합니다. 정책과 동작: [docs/03-map-tiles.md 8장](docs/03-map-tiles.md#8-기기에서-바로-받기-온라인-타일-선택)
 
 ## 공항 표와 폰트 (LittleFS)
 `assets/` 폴더는 빌드 때 LittleFS 이미지(`storage.bin`)로 만들어집니다.
@@ -155,8 +159,9 @@ GitHub Actions(`.github/workflows/release.yml`)가 펌웨어와 단위 테스트
 `storage.bin`)를 올립니다. 펌웨어 버전은 태그에서 가져옵니다.
 
 ## 단위 테스트
-순수 로직(ADS-B JSON 파서, 공항 표, Web Mercator, 항공기 추적·외삽, 최근 공항, 화면 꺼짐 시간)은 하드웨어 없이 검증할 수 있게
-분리되어 있고, `test/` 의 IDF Unity 앱이 `test/fixtures/` 의 응답·공항 표 예시로 확인합니다. 보드에서 실행합니다.
+순수 로직(ADS-B JSON 파서, 공항 표, Web Mercator, 항공기 추적·외삽, 최근 공항, 화면 꺼짐 시간, PNG 타일 디코더)은 하드웨어 없이
+검증할 수 있게 분리되어 있고, `test/` 의 IDF Unity 앱이 `test/fixtures/` 의 응답·공항 표·PNG 예시로 확인합니다. 보드에서 실행합니다
+(PNG 예시는 `test/fixtures/make_png_fixtures.py` 로 다시 만듭니다).
 ```powershell
 cd test
 idf.py set-target esp32s3
@@ -170,7 +175,7 @@ idf.py -p COMx flash monitor     # 부팅하면 모든 테스트를 실행하고
 - 항공기 목록 탭은 아직 없습니다.
 - 백라이트는 ON/OFF 만 됩니다 (밝기 조절 불가).
 - 날짜변경선(경도 ±180°)을 넘는 화면 영역의 항공기 요청은 지원하지 않습니다.
-- 지도 타일은 미리 받아 둔 범위만 보입니다 (온라인 타일 받기는 없음).
+- 지도 타일은 미리 받아 둔 범위만 보입니다. 온라인 타일(선택)을 켜도 처음 보는 곳은 한 장씩 받느라 채워지는 데 몇 초가 걸립니다.
 
 ## 폴더 구조
 ```
@@ -180,8 +185,9 @@ components/
   app_core/      공유 상태 모델 + 앱 이벤트
   storage/       LittleFS, NVS 설정, 최근 공항
   net/           Wi-Fi, SNTP, HTTPS 헬퍼
-  map/           Web Mercator 좌표 변환, 항공기 추적 표(외삽·항적), 타일 캐시, SD 카드 타일 읽기 태스크
-  services/      adsb_client/adsb_parse (공개 ADS-B API), airport_db (공항 표), net_worker (조회·폴링·OTA 확인 - HTTPS 직렬 처리)
+  map/           Web Mercator 좌표 변환, 항공기 추적 표(외삽·항적), 타일 캐시, SD 카드 타일 읽기 태스크, PNG 타일 디코더
+  services/      adsb_client/adsb_parse (공개 ADS-B API), airport_db (공항 표), tile_fetch (온라인 타일),
+                 net_worker (조회·폴링·OTA 확인·타일 받기 - HTTPS 직렬 처리)
   ota/           GitHub Release OTA
   ui/            LVGL 화면 (레이더 지도, 항공기 레이어, 상세 패널, 공항 입력, 설정, 상태 표시줄, 화면 꺼짐)
   web/           웹 설정 페이지 (HTTP 서버, REST API, mDNS)
