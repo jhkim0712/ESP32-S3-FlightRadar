@@ -110,25 +110,23 @@ idf.py -p COMx flash monitor
 마지막 데이터는 "오래됨" 표시와 함께 유지합니다.
 
 ## 지도 타일 (SD 카드)
-지도는 PC 에서 미리 받아 RGB565 raw 로 변환한 타일을 SD 카드(FAT32)의 `/tiles/{z}/{x}/{y}.bin` 에서 읽습니다
+지도는 PC 에서 만든 타일을 SD 카드(FAT32)의 `/tiles/{z}/{x}/{y}.bin`(256x256 RGB565 raw)에서 읽습니다
 (기기에서 네트워크·PNG 디코딩 없음). 타일이 없는 곳은 회색 격자와 위경도선만 그리고, 상태 표시줄에 "지도 타일 없음"을 한 번 알립니다.
 
-타일 제공자는 직접 고르되 **오프라인 저장(사전 다운로드)을 허용하는 제공자와 요금제**를 써야 합니다. 약관과 요구하는 저작권 문구를
-확인하세요. OpenStreetMap 공식 타일 서버(`tile.openstreetmap.org`)는 [사용 정책](https://operations.osmfoundation.org/policies/tiles/)상
-대량 다운로드가 금지되어 스크립트가 거부합니다. 항공기 아이콘이 잘 보이도록 어두운 스타일을 권장합니다.
+**자세한 절차: [docs/03-map-tiles.md](docs/03-map-tiles.md)** — 준비, 범위 확인, QGIS 로 직접 그리기, 타일 서비스 이용, SD 카드 넣기, 문제 해결
+
+- **권장(무료)**: QGIS 로 OpenStreetMap 데이터를 어두운 스타일로 그려 PNG 타일을 만든 뒤 `--src-dir` 로 변환합니다.
+- **타일 서비스**: 요금제가 대량(오프라인) 다운로드를 허용하는 경우만 `--url` 로 받습니다. OpenStreetMap 공식 타일 서버
+  (`tile.openstreetmap.org`)는 [사용 정책](https://operations.osmfoundation.org/policies/tiles/)상 금지라 스크립트가 거부합니다.
 ```powershell
-pip install pillow
-$env:TILE_API_KEY = "..."      # 명령 기록에 키를 남기지 않도록 환경 변수로
-python tools\make_tiles.py RKSI --dry-run --out F:\tiles                       # 장수와 용량만 확인
-python tools\make_tiles.py RKSI --zoom 6-12 --radius-km 150 --out F:\tiles `
-    --url "https://<provider>/<style>/{z}/{x}/{y}.png?key={key}" `
-    --attribution "<제공자가 요구하는 저작권 문구>"
+py -m pip install pillow
+py tools\make_tiles.py RKSI --dry-run --out D:\sd_tiles                       # 장수, 용량, 줌별 QGIS 범위
+py tools\make_tiles.py RKSI --out D:\sd_tiles --src-dir D:\qgis_tiles `
+    --attribution "(c) OpenStreetMap contributors, Natural Earth"
+robocopy D:\sd_tiles F:\tiles /E /MT:8                                        # SD 카드 루트의 tiles 폴더로
 ```
-- 결과: `F:\tiles\{z}\{x}\{y}.bin` (256x256x2 = 131,072 바이트) 과 `attribution.txt`. SD 카드 루트의 `tiles` 폴더로 둡니다.
-- `attribution.txt` 첫 줄이 지도 오른쪽 아래에 항공기 데이터 출처와 함께 표시됩니다 (없으면 menuconfig 의 `APP_MAP_ATTRIBUTION`).
-- RKSI 기준 줌 6–12, 반경 150 km 는 약 2,200장, 270MB 입니다. 이미 받은 타일은 건너뛰므로 중단 후 다시 실행하면 이어 받습니다.
-- `--brightness`, `--saturation`, `--contrast` 로 밝기·채도를 조절할 수 있고, 요청 간격은 `--delay`(기본 0.2초)입니다.
-- 공항 표에 없는 곳은 `--lat --lon` 으로 중심을 줍니다. 여러 공항의 타일을 같은 폴더에 받아도 됩니다.
+- `attribution.txt` 첫 줄이 지도 오른쪽 아래에 항공기 데이터 출처와 함께 항상 표시됩니다 (ASCII 로, `©` 대신 `(c)`).
+- RKSI 기준 줌 6–12, 반경 150 km 는 약 2,200장, 270MB 입니다. 카드는 부팅 때만 인식하므로 넣은 뒤 기기를 다시 켭니다.
 
 ## 공항 표와 폰트 (LittleFS)
 `assets/` 폴더는 빌드 때 LittleFS 이미지(`storage.bin`)로 만들어집니다.
@@ -196,6 +194,7 @@ tools/           make_fonts.py (한글 폰트 서브셋), make_airports.py (공�
 ## 문서
 - [개발 환경, 하드웨어, 라이브러리](docs/01-environment.md)
 - [아키텍처](docs/02-architecture.md)
+- [지도 타일 만들기 (PC)](docs/03-map-tiles.md)
 - 작업 규칙과 전체 요구사항: [CLAUDE.md](CLAUDE.md)
 
 하드웨어 연결, 빌드 설정, 공통 인프라(Wi-Fi, NTP, HTTPS, 설정, 웹 설정, OTA)는
